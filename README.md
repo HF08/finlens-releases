@@ -186,3 +186,9 @@ Economist EPUB 首次导入需要联网，文件下载后缓存在 `data/cache/g
 财经订阅不再从 `FinanceReader` GitHub 文件动态导入。配置列表 2 只保留当前验证可用的 7 个源，并同时检查 RSS 与正文页可导入性。Yahoo、NYT、BIS 空 Feed、MarketWatch、Nasdaq、MarketWatch Market Pulse 与 WSJ Markets 等存在 401、403、连接失败或停更问题的源不进入默认配置。
 
 Merriam-Webster 免费 API 仅限非商业应用，受每日查询量和参考作品数量限制；应用只发送用户主动点击产生的单词查询，不进行批量预取。Oxford 条款要求本地存储或 AI 组合使用取得额外许可，Collins 官方文档当前无法完成公开核验，因此两者仅保留扩展位，默认不启用。
+
+## 许可证
+
+FinLens 自有软件代码以 [MIT License](LICENSE) 授权。
+
+该许可不覆盖内置外刊节选、商标、第三方网站内容、通过 API 获取的内容或其他第三方材料；这些内容仍归各自权利人所有。离线词典及其来源说明分别见 `data/dictionary/ECDICT-LICENSE.txt` 与 `GIT_SOURCES.md`。

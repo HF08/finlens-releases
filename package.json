@@ -4,6 +4,7 @@
   "private": true,
   "description": "FinLens 财经外刊精读、词汇复习与知识工作台",
   "author": "FINLENS",
+  "license": "MIT",
   "main": "desktop/main.cjs",
   "type": "commonjs",
   "engines": {
