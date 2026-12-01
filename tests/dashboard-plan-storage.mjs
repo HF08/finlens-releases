@@ -44,7 +44,7 @@ try {
     S.studyPlans = {};
     S.words = {};
     addPlanItem(date, article.id, 'read');
-    saveDayPlan(date, { readTarget: 2, wordTarget: 3 });
+    saveDayPlan(date, { readTarget: 2, newWordTarget: 2, wordTarget: 3 });
     recordArticleEvent('article-read', article.id);
     recordWordEvent('word-learned', {
       articleId: article.id,
@@ -65,9 +65,11 @@ try {
     return {
       readTarget: document.querySelector('#goalReadTarget')?.textContent,
       learned: document.querySelector('#goalLearned')?.textContent,
+      learnedTarget: document.querySelector('#goalLearnedTarget')?.textContent,
       reviewed: document.querySelector('#goalWords')?.textContent,
       reviewedTarget: document.querySelector('#goalWordsTarget')?.textContent,
       planReadTarget: dayPlanState(date).plan.readTarget,
+      planNewWordTarget: dayPlanState(date).plan.newWordTarget,
       planWordTarget: dayPlanState(date).plan.wordTarget
     };
   });
@@ -75,6 +77,7 @@ try {
   await page.locator('.nav-item[data-view="plan"]').click();
   const calendarState = await page.evaluate(() => ({
     readTarget: document.querySelector('[data-plan-target="readTarget"]')?.value,
+    newWordTarget: document.querySelector('[data-plan-target="newWordTarget"]')?.value,
     wordTarget: document.querySelector('[data-plan-target="wordTarget"]')?.value,
     learnedText: document.querySelector('#planDayBody')?.textContent || '',
     reviewedText: document.querySelector('#planDayBody')?.textContent || ''
@@ -112,11 +115,17 @@ try {
   }), persistence);
 
   assert.deepEqual({
-    planTargetsMatch: planState.planReadTarget === 2 && planState.planWordTarget === 3,
-    sidebarTargetsSynced: planState.readTarget === '2' && planState.reviewedTarget === '3',
+    planTargetsMatch: planState.planReadTarget === 2 &&
+      planState.planNewWordTarget === 2 &&
+      planState.planWordTarget === 3,
+    sidebarTargetsSynced: planState.readTarget === '2' &&
+      planState.learnedTarget === '2' &&
+      planState.reviewedTarget === '3',
     learnedAndReviewedSplit: planState.learned === '2' && planState.reviewed === '1',
-    calendarTargetsSynced: calendarState.readTarget === '2' && calendarState.wordTarget === '3',
-    calendarShowsSplit: /新学\s*2/.test(calendarState.learnedText) &&
+    calendarTargetsSynced: calendarState.readTarget === '2' &&
+      calendarState.newWordTarget === '2' &&
+      calendarState.wordTarget === '3',
+    calendarShowsSplit: /新学\s*2\s*\/\s*2/.test(calendarState.learnedText) &&
       /复习\s*1\s*\/\s*3/.test(calendarState.reviewedText),
     quotaFallbackPersisted: persisted.eventExists && persisted.wordCount >= 1,
     learnedWordNotRequeued: persisted.wordLearned && !persisted.newQueueContainsWord

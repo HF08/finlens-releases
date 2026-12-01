@@ -16,6 +16,7 @@ const DAY_MS = 86400000;
 const MAX_CUSTOM_ARTICLES = 100;
 const LEARNING_TARGET_RULES = {
   readTarget: { min: 1, max: 10, label: '每日精读篇数' },
+  newWordTarget: { min: 1, max: 200, label: '每日新学词量' },
   wordTarget: { min: 5, max: 200, label: '每日复习词量' }
 };
 const CUSTOM_ARTICLE_RECOVERY_VERSION = 1;
@@ -111,6 +112,7 @@ const DEFAULT_SETTINGS = {
   ttsModel: 'gpt-4o-mini-tts',
   ttsVoice: 'en-US-AriaNeural',
   readTarget: 1,
+  newWordTarget: 10,
   wordTarget: 12
 };
 
@@ -273,7 +275,11 @@ function validateLearningTarget(kind, rawValue) {
 function validatePlanTarget(kind, rawValue) {
   const rule = kind === 'readTarget'
     ? LEARNING_TARGET_RULES.readTarget
-    : { min: 0, max: LEARNING_TARGET_RULES.wordTarget.max, label: '词汇目标' };
+    : {
+        min: 0,
+        max: LEARNING_TARGET_RULES.wordTarget.max,
+        label: kind === 'newWordTarget' ? '新学词量' : '复习词量'
+      };
   const value = Number(rawValue);
   if (!Number.isFinite(value) || !Number.isInteger(value) || value < rule.min || value > rule.max) {
     return { valid: false, value: null, message: `${rule.label}必须在 ${rule.min}-${rule.max} 之间` };
@@ -763,6 +769,10 @@ function loadState(rawOverride = undefined) {
   st.settings.readTarget = Math.min(
     LEARNING_TARGET_RULES.readTarget.max,
     Math.max(LEARNING_TARGET_RULES.readTarget.min, Number(st.settings.readTarget) || DEFAULT_SETTINGS.readTarget)
+  );
+  st.settings.newWordTarget = Math.min(
+    LEARNING_TARGET_RULES.newWordTarget.max,
+    Math.max(LEARNING_TARGET_RULES.newWordTarget.min, Number(st.settings.newWordTarget) || DEFAULT_SETTINGS.newWordTarget)
   );
   st.settings.wordTarget = Math.min(
     LEARNING_TARGET_RULES.wordTarget.max,
@@ -7267,6 +7277,7 @@ function renderStats() {
 function renderGoal() {
   const todaySummary = LearningEvents.summaryForDay(S, todayStr());
   const rt = todaySummary.plan.readTarget;
+  const nt = todaySummary.plan.newWordTarget;
   const wt = todaySummary.plan.wordTarget;
   const learned = todaySummary.learnedWords.length;
   const reviewed = todaySummary.reviewedWords.length;
@@ -7280,9 +7291,11 @@ function renderGoal() {
   $('#goalRead').textContent = Math.min(S.today.read, 99);
   $('#goalReadTarget').textContent = rt;
   $('#goalLearned').textContent = learned;
+  $('#goalLearnedTarget').textContent = nt;
   $('#goalWords').textContent = reviewed;
   $('#goalWordsTarget').textContent = wt;
   $('#barRead').style.width = Math.min(100, S.today.read / rt * 100) + '%';
+  $('#barLearned').style.width = Math.min(100, learned / Math.max(1, nt) * 100) + '%';
   $('#barWords').style.width = Math.min(100, reviewed / Math.max(1, wt) * 100) + '%';
 }
 
@@ -7331,6 +7344,7 @@ function saveDayPlan(date, patch = {}) {
     date,
     items: [],
     readTarget: S.settings.readTarget || 1,
+    newWordTarget: S.settings.newWordTarget || 10,
     wordTarget: S.settings.wordTarget || 12,
     note: ''
   };
@@ -7354,6 +7368,7 @@ function addPlanItem(date, articleId, mode = 'read') {
     date,
     items: [],
     readTarget: S.settings.readTarget || 1,
+    newWordTarget: S.settings.newWordTarget || 10,
     wordTarget: S.settings.wordTarget || 12,
     note: ''
   };
@@ -7389,7 +7404,7 @@ function planMonthLabel(date) {
 }
 
 function planStatusLabel(summary) {
-  const hasPlan = summary.plan.items.length > 0;
+  const hasPlan = summary.hasPlan;
   const hasActivity = summary.events.length > 0;
   if (summary.completed) return { text: '目标完成', className: 'is-complete' };
   if (hasActivity) return { text: '进行中', className: 'is-progress' };
@@ -7434,10 +7449,11 @@ function renderPlanDay(summary) {
   body.innerHTML = `
     <div class="plan-targets">
       <label><span>精读目标</span><input type="number" min="1" max="10" value="${summary.plan.readTarget}" data-plan-target="readTarget"></label>
+      <label><span>新学词量</span><input type="number" min="0" max="200" value="${summary.plan.newWordTarget}" data-plan-target="newWordTarget"></label>
       <label><span>复习词量</span><input type="number" min="0" max="200" value="${summary.plan.wordTarget}" data-plan-target="wordTarget"></label>
       <div class="plan-target-state">
         <span class="${summary.targets.readCompleted ? 'done' : ''}">文章 ${summary.readCount}/${summary.plan.readTarget}</span>
-        <span class="${summary.learnedWords.length ? 'done' : ''}">新学 ${summary.learnedWords.length} 词</span>
+        <span class="${summary.targets.newWordsCompleted ? 'done' : ''}">新学 ${summary.learnedWords.length}/${summary.plan.newWordTarget}</span>
         <span class="${summary.targets.wordsCompleted ? 'done' : ''}">复习 ${summary.reviewedWords.length}/${summary.plan.wordTarget}</span>
       </div>
     </div>
@@ -7512,10 +7528,18 @@ function renderLearningActivityBars() {
       const value = Number(week[metric.key]) || 0;
       const height = value ? Math.max(8, Math.round(value / peak * 100)) : 0;
       const detail = `${planWeekRangeLabel(week)} · ${metric.label} ${value} · ${week.activeDays} 个学习日`;
+      const title = planWeekRangeLabel(week);
+      const meta = `${week.activeDays} 个学习日 · ${week.targetDays} 天完成计划`;
       return `<button type="button" class="activity-bar ${value ? '' : 'is-empty'} ${week.isCurrent ? 'is-current' : ''}"
         style="--bar-height:${height}%"
         data-chart-detail="${esc(detail)}"
-        title="${esc(detail)}"
+        data-chart-tone="${metric.key}"
+        data-chart-label="${metric.label}"
+        data-chart-title="${esc(title)}"
+        data-chart-value="${value}"
+        data-chart-unit="次"
+        data-chart-meta="${esc(meta)}"
+        data-chart-badge="${week.isCurrent ? '本周' : ''}"
         aria-label="${esc(detail)}"><span></span></button>`;
     }).join('');
     return `<section class="activity-panel tone-${metric.tone}" data-activity-panel="${metric.key}">
@@ -7557,7 +7581,22 @@ function positionChartHoverTip(x, y) {
 function showChartHoverTip(target, x, y) {
   const tip = $('#chartHoverTip');
   if (!tip || !target?.dataset?.chartDetail) return;
-  tip.textContent = target.dataset.chartDetail;
+  const { chartLabel, chartTitle, chartValue, chartUnit, chartMeta, chartSubmeta, chartBadge, chartTone } = target.dataset;
+  if (chartTitle && chartValue) {
+    tip.dataset.tone = chartTone || 'active-rate';
+    tip.innerHTML = `
+      <div class="chart-tip-head">
+        <span class="chart-tip-label">${esc(chartLabel || '学习图表')}</span>
+        ${chartBadge ? `<span class="chart-tip-badge">${esc(chartBadge)}</span>` : ''}
+      </div>
+      <span class="chart-tip-title">${esc(chartTitle)}</span>
+      <strong class="chart-tip-value">${esc(chartValue)}${esc(chartUnit || '')}</strong>
+      ${chartMeta ? `<span class="chart-tip-meta">${esc(chartMeta)}</span>` : ''}
+      ${chartSubmeta ? `<span class="chart-tip-meta">${esc(chartSubmeta)}</span>` : ''}`;
+  } else {
+    delete tip.dataset.tone;
+    tip.textContent = target.dataset.chartDetail;
+  }
   tip.hidden = false;
   positionChartHoverTip(
     Number.isFinite(x) ? x : target.getBoundingClientRect().left + target.getBoundingClientRect().width / 2,
@@ -7604,8 +7643,15 @@ function renderLearningActiveRateChart() {
     return `<circle class="active-rate-point ${index === pointData.length - 1 ? 'is-current' : ''}"
       cx="${item.x}" cy="${item.y}" r="${index === pointData.length - 1 ? 4 : 3}"
       data-chart-detail="${esc(detail)}"
+      data-chart-tone="active-rate"
+      data-chart-label="学习活跃率"
+      data-chart-title="${esc(planChartDateLabel(item.date))}"
+      data-chart-value="${Math.round(item.rate * 100)}%"
+      data-chart-meta="${esc(`7 日窗口 ${planChartDateLabel(item.windowStart)}–${planChartDateLabel(item.windowEnd)}`)}"
+      data-chart-submeta="${esc(`学习 ${item.activeDays}/7 天 · 文章 ${item.articleRead + item.articleReview} · 单词 ${item.wordLearned + item.wordReviewed}`)}"
+      data-chart-badge="${item.targetCompleted ? '当日达标' : ''}"
       tabindex="0" role="button"
-      aria-label="${esc(detail)}"><title>${esc(detail)}</title></circle>`;
+      aria-label="${esc(detail)}"></circle>`;
   }).join('');
   const targetMarks = pointData.filter(item => item.targetCompleted).map(item =>
     `<path class="active-rate-target" d="M ${item.x} ${top + plotHeight + 5} l -4 7 h 8 Z"><title>${esc(item.date)} 完成学习目标</title></path>`
@@ -7916,6 +7962,16 @@ function wireSettings() {
     save();
     renderGoal();
   });
+  $('#setNewWordTarget').addEventListener('change', (e) => {
+    const result = validateLearningTarget('newWordTarget', e.target.value);
+    e.target.setCustomValidity(result.message);
+    e.target.classList.toggle('invalid', !result.valid);
+    setLearningTargetError(result.message);
+    if (!result.valid) return;
+    S.settings.newWordTarget = result.value;
+    save();
+    renderGoal();
+  });
   $('#setWordTarget').addEventListener('change', (e) => {
     const result = validateLearningTarget('wordTarget', e.target.value);
     e.target.setCustomValidity(result.message);
@@ -8070,10 +8126,13 @@ function wireSettings() {
 
 function openLearningSettings() {
   $('#setReadTarget').value = S.settings.readTarget;
+  $('#setNewWordTarget').value = S.settings.newWordTarget;
   $('#setWordTarget').value = S.settings.wordTarget;
   $('#setReadTarget').setCustomValidity('');
+  $('#setNewWordTarget').setCustomValidity('');
   $('#setWordTarget').setCustomValidity('');
   $('#setReadTarget').classList.remove('invalid');
+  $('#setNewWordTarget').classList.remove('invalid');
   $('#setWordTarget').classList.remove('invalid');
   setLearningTargetError('');
   $('#setVocabFocus').value = S.settings.vocabFocus || 'balanced';

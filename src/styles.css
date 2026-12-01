@@ -133,6 +133,7 @@ input, select { font-family: inherit; }
 .goal-meta b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
 .bar { height: 3px; border-radius: 0; background: rgba(43,41,38,.1); overflow: hidden; }
 .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .35s ease; }
+.bar i.learned { background: #b67962; }
 .bar i.teal { background: var(--ink-2); }
 
 .engine-card { display: flex; flex-direction: column; gap: 7px; margin-top: auto; }
@@ -1034,7 +1035,7 @@ body[data-know="off"] .kmark { border-bottom: none; }
 .plan-day-status.is-planned { color: var(--accent); background: var(--accent-soft); }
 .plan-day-body { padding: 14px 16px 22px; }
 .plan-targets {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 9px;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px;
   padding-bottom: 13px; border-bottom: 1px solid var(--line-2);
 }
 .plan-targets label { display: grid; gap: 4px; color: var(--ink-3); font-size: 9.5px; }
@@ -1160,12 +1161,42 @@ body[data-know="off"] .kmark { border-bottom: none; }
 .active-rate-point.is-current { fill: var(--accent); stroke: var(--panel); stroke-width: 2; }
 .active-rate-target { fill: #a45e52; }
 .chart-hover-tip {
-  position: fixed; z-index: 96; max-width: 320px; padding: 7px 9px;
-  border: 1px solid rgba(255,255,255,.16); border-radius: 4px;
-  background: rgba(33,31,29,.94); color: #fffaf1;
-  box-shadow: var(--shadow-2); font-size: 10px; line-height: 1.55;
-  pointer-events: none;
+  --chart-tip-accent: #6d8b80;
+  position: fixed; z-index: 96; min-width: 228px; max-width: 310px;
+  padding: 12px 13px 11px; border: 1px solid rgba(43,41,38,.18); border-radius: 8px;
+  background: #fffdf9; color: var(--ink); overflow: hidden;
+  box-shadow: 0 16px 34px rgba(43,41,38,.16), 0 2px 7px rgba(43,41,38,.08);
+  font-size: 10px; line-height: 1.5; pointer-events: none;
 }
+.chart-hover-tip::before {
+  content: ""; position: absolute; inset: 0 0 auto; height: 3px;
+  background: var(--chart-tip-accent);
+}
+.chart-hover-tip[data-tone="article-review"] { --chart-tip-accent: #a9beb6; }
+.chart-hover-tip[data-tone="word-learned"] { --chart-tip-accent: #b67962; }
+.chart-hover-tip[data-tone="word-reviewed"] { --chart-tip-accent: #d0a28d; }
+.chart-tip-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.chart-tip-label {
+  color: var(--ink-3); font: 600 9px/1.3 var(--mono);
+  letter-spacing: .02em; text-transform: uppercase;
+}
+.chart-tip-badge {
+  flex: 0 0 auto; padding: 1px 6px; border: 1px solid color-mix(in srgb, var(--chart-tip-accent) 42%, white);
+  border-radius: 999px; background: #f6f2ea; color: var(--ink-2); font-size: 8.5px;
+}
+.chart-tip-title {
+  display: block; margin-top: 7px; color: var(--ink-2);
+  font: 600 10.5px/1.35 var(--sans);
+}
+.chart-tip-value {
+  display: block; margin-top: 2px; color: var(--ink);
+  font: 700 23px/1.05 var(--serif); font-variant-numeric: tabular-nums;
+}
+.chart-tip-meta {
+  display: block; margin-top: 6px; color: var(--ink-2);
+  font-size: 9.5px; line-height: 1.55;
+}
+.chart-tip-meta + .chart-tip-meta { margin-top: 2px; color: var(--ink-3); }
 .chart-hover-tip[hidden] { display: none; }
 .empty-tip.compact { margin: 2px 0; padding: 5px 0; font-size: 9.5px; }
 

@@ -25,7 +25,7 @@ try {
     const date = FinLensLearningEvents.dateKey();
     const article = ARTICLES[0];
     addPlanItem(date, article.id, 'read');
-    saveDayPlan(date, { readTarget: 1, wordTarget: 1, note: 'Calendar fixture' });
+    saveDayPlan(date, { readTarget: 1, newWordTarget: 1, wordTarget: 1, note: 'Calendar fixture' });
     recordArticleEvent('article-read', article.id);
     recordWordEvent('word-learned', {
       articleId: article.id,
@@ -58,14 +58,18 @@ try {
   assert.equal(await page.locator('[data-plan-note]').inputValue(), 'Calendar fixture');
   const targetLimits = await page.evaluate(() => ({
     settingsReadMax: document.querySelector('#setReadTarget')?.max,
+    settingsNewWordMax: document.querySelector('#setNewWordTarget')?.max,
     settingsWordMax: document.querySelector('#setWordTarget')?.max,
     planReadMax: document.querySelector('[data-plan-target="readTarget"]')?.max,
+    planNewWordMax: document.querySelector('[data-plan-target="newWordTarget"]')?.max,
     planWordMax: document.querySelector('[data-plan-target="wordTarget"]')?.max
   }));
   assert.deepEqual(targetLimits, {
     settingsReadMax: '10',
+    settingsNewWordMax: '200',
     settingsWordMax: '200',
     planReadMax: '10',
+    planNewWordMax: '200',
     planWordMax: '200'
   });
   const initialPlan = await page.evaluate(date => dayPlanState(date).items, created.date);
@@ -90,6 +94,7 @@ try {
   await page.locator('#settingsModal').waitFor({ state: 'visible' });
   const previousTargets = await page.evaluate(() => ({
     readTarget: S.settings.readTarget,
+    newWordTarget: S.settings.newWordTarget,
     wordTarget: S.settings.wordTarget
   }));
   await page.fill('#setReadTarget', '11');
@@ -97,11 +102,16 @@ try {
   await page.locator('#learningTargetError').waitFor({ state: 'visible' });
   assert.match(await page.locator('#learningTargetError').innerText(), /1-10|1 到 10/);
   assert.equal(await page.evaluate(() => S.settings.readTarget), previousTargets.readTarget);
+  await page.fill('#setNewWordTarget', '201');
+  await page.locator('#setNewWordTarget').press('Tab');
+  assert.match(await page.locator('#learningTargetError').innerText(), /1-200|1 到 200/);
+  assert.equal(await page.evaluate(() => S.settings.newWordTarget), previousTargets.newWordTarget);
   await page.fill('#setWordTarget', '201');
   await page.locator('#setWordTarget').press('Tab');
   assert.match(await page.locator('#learningTargetError').innerText(), /5-200|5 到 200/);
   assert.equal(await page.evaluate(() => S.settings.wordTarget), previousTargets.wordTarget);
   await page.fill('#setReadTarget', String(previousTargets.readTarget));
+  await page.fill('#setNewWordTarget', String(previousTargets.newWordTarget));
   await page.fill('#setWordTarget', String(previousTargets.wordTarget));
   await page.locator('#settingsModal .modal-head [data-close]').click();
   assert.ok(await page.locator('#learningHeatmap .heatmap-cell').count() >= 100);
@@ -124,10 +134,29 @@ try {
   const barTip = await page.locator('#chartHoverTip').innerText();
   assert.match(barTip, /文章精读|文章复习|新学单词|复习单词/);
   assert.match(barTip, /学习日/);
+  const barTipCard = await page.locator('#chartHoverTip').evaluate(tip => ({
+    role: tip.getAttribute('role'),
+    title: tip.querySelector('.chart-tip-title')?.textContent || '',
+    value: tip.querySelector('.chart-tip-value')?.textContent || '',
+    metaCount: tip.querySelectorAll('.chart-tip-meta').length,
+    background: getComputedStyle(tip).backgroundColor
+  }));
+  assert.equal(barTipCard.role, 'tooltip');
+  assert.match(barTipCard.title, /月|日/);
+  assert.match(barTipCard.value, /\d+/);
+  assert.ok(barTipCard.metaCount >= 1);
+  assert.ok(!/rgba\([^)]*,\s*0?\.\d+\)/.test(barTipCard.background), barTipCard.background);
+  await page.screenshot({ path: 'tests/shots/feedback-final/learning-chart-tooltip-v64.png' });
   await page.locator('#learningActiveRateChart .active-rate-point').last().hover();
   const pointTip = await page.locator('#chartHoverTip').innerText();
   assert.match(pointTip, /7 日窗口/);
   assert.match(pointTip, /文章 \d+ · 单词 \d+/);
+  const pointTipCard = await page.locator('#chartHoverTip').evaluate(tip => ({
+    value: tip.querySelector('.chart-tip-value')?.textContent || '',
+    meta: [...tip.querySelectorAll('.chart-tip-meta')].map(item => item.textContent).join(' ')
+  }));
+  assert.match(pointTipCard.value, /\d+%/);
+  assert.match(pointTipCard.meta, /7 日窗口/);
   await page.locator('#learningActivityBand').scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'tests/shots/feedback-final/learning-analytics-v57.png' });
   await page.locator('#learningActiveRateBand').scrollIntoViewIfNeeded();
