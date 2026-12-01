@@ -71,6 +71,7 @@ const EXPORT_OPTION_DEFAULTS = {
   vocab: true,
   know: true,
   analysis: true,
+  mindMap: true,
   notes: false,
   focus: 'article'
 };
@@ -805,6 +806,10 @@ function loadState(rawOverride = undefined) {
     ...EXPORT_OPTION_DEFAULTS,
     ...(st.exportPicks.options && typeof st.exportPicks.options === 'object' ? st.exportPicks.options : {})
   };
+  st.exportPicks.articleQuery = String(st.exportPicks.articleQuery || '');
+  st.exportPicks.articleSort = ['date-desc', 'date-asc', 'title-asc', 'source-asc'].includes(st.exportPicks.articleSort)
+    ? st.exportPicks.articleSort
+    : 'date-desc';
   if (st.exportPicks.options.focus !== 'article' && !VOCAB_FOCUS_VALUES.has(st.exportPicks.options.focus)) {
     st.exportPicks.options.focus = 'article';
   }
@@ -4739,6 +4744,7 @@ function clearCategoryRevalidationResults(message = '筛选已更新，请生成
   if (!categoryRevalidationState) return;
   categoryRevalidationState.results = [];
   categoryRevalidationState.selected.clear();
+  categoryRevalidationState.contentSelected?.clear();
   categoryRevalidationState.error = '';
   $('#revalidationStatus').textContent = message;
   $('#revalidationStatus').style.color = 'var(--ink-3)';
@@ -4800,6 +4806,7 @@ function openCategoryRevalidation(options = {}) {
       online: true,
       results: [],
       selected: new Set(),
+      contentSelected: new Set(),
       coverage: KNOWLEDGE_SOURCE_COVERAGE,
       target,
       filters: categoryRevalidationLibraryFilters(),
@@ -4817,6 +4824,7 @@ function openCategoryRevalidation(options = {}) {
       ...saved,
       target: null,
       selected: new Set(saved.selected || []),
+      contentSelected: new Set(saved.contentSelected || []),
       filters: { ...(saved.filters || categoryRevalidationLibraryFilters()) },
       initialFilters: { ...(saved.initialFilters || saved.filters || categoryRevalidationLibraryFilters()) }
     };
@@ -4828,6 +4836,7 @@ function openCategoryRevalidation(options = {}) {
       online: true,
       results: [],
       selected: new Set(),
+      contentSelected: new Set(),
       coverage: KNOWLEDGE_SOURCE_COVERAGE,
       target: null,
       filters,
@@ -4859,7 +4868,9 @@ function openCategoryRevalidation(options = {}) {
       : '生成预览后才会写入分类。';
     $('#revalidationStatus').style.color = 'var(--ink-3)';
   }
-  $('#btnApplyCategoryRevalidation').disabled = categoryRevalidationState.selected.size === 0;
+  $('#btnApplyCategoryRevalidation').disabled =
+    categoryRevalidationState.selected.size === 0 &&
+    categoryRevalidationState.contentSelected.size === 0;
   $('#btnRunCategoryRevalidation').disabled = categoryRevalidationState.running === true;
   $('#btnUndoCategoryRevalidation').hidden = !(S.knowledgeRevalidationBackups || []).length;
   $('#revalidationScopeSeg').hidden = Boolean(target);
@@ -4953,7 +4964,9 @@ function renderCategoryRevalidationPreview() {
     return;
   }
   container.innerHTML = state.results.map(result => {
-    const selected = state.selected.has(`${result.articleId}:${result.cardId}`);
+    const resultKey = `${result.articleId}:${result.cardId}`;
+    const selected = state.selected.has(resultKey);
+    const contentSelected = state.contentSelected.has(resultKey);
     const evidence = result.evidence || {};
     const recommendation = result.recommendation || (result.changed ? 'change' : 'keep');
     const independentStatus = evidence.independent?.status ||
@@ -5033,16 +5046,105 @@ function renderCategoryRevalidationPreview() {
           </div>` : ''}
           <small class="revalidation-source-note">分类来自规则候选 + 独立模型 + 模型引用并验证的真实来源。来源票 ${sourceVoteCount}/2；卡片正文只做一致性检查。</small>
         </div>
-        ${result.contentWarnings?.length ? `<div class="revalidation-warning">
-          ${result.contentWarnings.map(esc).join('；')}。分类核验不会自动改写正文。
-          ${result.contentFix ? `<button class="mini-btn" type="button" data-review-content-fix="${esc(`${result.articleId}:${result.cardId}`)}">查看建议正文与案例</button>` : '<span>暂无可用建议内容，请配置模型或人工修正。</span>'}
+        ${result.contentFix || result.contentWarnings?.length ? `<div class="revalidation-warning content-improvement">
+          <div>
+            <b>内容完善</b>
+            <span>${result.contentWarnings?.length
+              ? `${result.contentWarnings.map(esc).join('；')}。分类变更不会自动改写正文。`
+              : '分类结果未变化，但核验提供了可人工辨析的内容完善建议。'}</span>
+          </div>
+          ${result.contentFix ? `<div class="content-improvement-actions">
+            <label class="chk"><input type="checkbox" data-content-fix-pick="${esc(resultKey)}" ${contentSelected ? 'checked' : ''}><span>选择应用内容完善</span></label>
+            <button class="mini-btn" type="button" data-review-content-fix="${esc(resultKey)}">对比并合并</button>
+          </div>` : '<span>暂无可用建议内容，请配置模型或人工修正。</span>'}
         </div>` : ''}
         <div class="revalidation-evidence">${sourceLinks}</div>
       </div>
       <div class="revalidation-meta"><span class="revalidation-status ${statusClass}">${statusText}</span><span>${esc(onlineState)} · 来源票 ${sourceVoteCount}/2</span></div>
     </article>`;
   }).join('');
-  $('#btnApplyCategoryRevalidation').disabled = state.selected.size === 0;
+  $('#btnApplyCategoryRevalidation').disabled = state.selected.size === 0 && state.contentSelected.size === 0;
+}
+
+const CONTENT_FIX_FIELDS = [
+  ['one', '一句话解释'],
+  ['body', '正文'],
+  ['cases', '案例']
+];
+
+function contentFixOriginal(result) {
+  return result.originalContent || {
+    one: result.one || '',
+    body: result.body || '',
+    cases: result.cases || ''
+  };
+}
+
+function contentFixDefaultMerge(result) {
+  const original = contentFixOriginal(result);
+  const suggested = result.contentFix || {};
+  return Object.fromEntries(CONTENT_FIX_FIELDS.map(([field]) => [
+    field,
+    String(suggested[field] || '').trim() || String(original[field] || '')
+  ]));
+}
+
+function contentFixEvidenceHtml(result) {
+  const sources = (result.sources || []).slice(0, 8).map(source => `
+    <a href="${esc(safeExternalUrl(source.url))}" target="_blank" rel="noopener">
+      ${esc(source.title || source.publisher || source.url || '检索来源')}
+    </a>`).join('');
+  const evidence = result.evidence || {};
+  const snippets = [
+    ...(evidence.research || []).map(item => ['检索摘要', item.text]),
+    ...(evidence.main || []).map(item => ['正文主证据', item.text]),
+    ...(evidence.cross || []).map(item => ['交叉证据', item.text]),
+    ...(evidence.negative || []).map(item => ['否定证据', item.text])
+  ].filter(([, text]) => text);
+  const reasons = result.contentWarnings?.length
+    ? result.contentWarnings
+    : [result.categoryReason || '核验提供了可选的内容完善建议，请对照来源人工确认。'];
+  return `
+    <div><b>建议原因</b><span>${reasons.map(esc).join('；')}</span></div>
+    ${sources ? `<div><b>已检索来源</b><span>${sources}</span></div>` : '<div><b>已检索来源</b><span>当前没有可展示的来源。</span></div>'}
+    ${snippets.length ? snippets.map(([label, text]) => `
+      <span class="evidence-snippet"><b>${esc(label)}</b>${esc(text)}</span>`).join('') : '<span class="evidence-snippet">当前仅有整体核验结论，没有字段级引用。</span>'}`;
+}
+
+function applyKnowledgeContentPatch(result, content) {
+  const article = ARTICLES.find(item => item.id === result.articleId);
+  const card = article?.knowledge.find(item => item.id === result.cardId);
+  if (!card) return false;
+  const previous = {
+    one: card.one,
+    body: card.body,
+    cases: card.cases
+  };
+  S.knowledgeContentFixBackups = [{
+    id: `content-fix-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    createdAt: Date.now(),
+    articleId: result.articleId,
+    cardId: result.cardId,
+    previous
+  }, ...(S.knowledgeContentFixBackups || [])].slice(0, 20);
+  S.knowledgeOverrides[result.articleId] = S.knowledgeOverrides[result.articleId] || {};
+  const existing = S.knowledgeOverrides[result.articleId][result.cardId] || {};
+  const override = {
+    ...existing,
+    one: content.one,
+    body: content.body,
+    cases: content.cases,
+    contentFixSource: result.contentFix?.source || 'manual-merge',
+    contentFixedAt: Date.now()
+  };
+  S.knowledgeOverrides[result.articleId][result.cardId] = override;
+  Object.assign(card, override);
+  result.one = override.one;
+  result.body = override.body;
+  result.cases = override.cases;
+  result.contentWarnings = [];
+  result.contentFixStatus = 'applied';
+  return true;
 }
 
 function openContentFixReview(key) {
@@ -5052,12 +5154,9 @@ function openContentFixReview(key) {
     toast('当前没有可用的建议正文');
     return;
   }
-  activeContentFixReview = { result, key };
-  const originalContent = result.originalContent || {
-    one: result.one || '',
-    body: result.body || '',
-    cases: result.cases || ''
-  };
+  const originalContent = contentFixOriginal(result);
+  const suggestedContent = result.contentFix;
+  activeContentFixReview = { result, key, originalContent, suggestedContent };
   $('#contentFixTitle').textContent = `${result.term || '知识卡'} · 正文与案例核验`;
   $('#contentFixReason').textContent = (result.contentWarnings || []).join('；') || '核验发现正文或案例与术语可能不一致。';
   $('#contentFixOriginal').innerHTML = `<b>${esc(result.term || '')}</b>
@@ -5068,6 +5167,16 @@ function openContentFixReview(key) {
     <p>${esc(result.contentFix.one || '')}</p>
     <p>${esc(result.contentFix.body || '')}</p>
     ${result.contentFix.cases ? `<p><strong>案例：</strong>${esc(result.contentFix.cases)}</p>` : ''}`;
+  $('#contentFixMergeFields').innerHTML = CONTENT_FIX_FIELDS.map(([field, label]) => {
+    const original = String(originalContent[field] || '');
+    const suggested = String(suggestedContent[field] || '');
+    const useSuggestion = Boolean(suggested.trim() && suggested !== original);
+    return `<div class="content-merge-field">
+      <label><input type="checkbox" data-content-merge-select="${field}" ${useSuggestion ? 'checked' : ''}><span>${label}</span></label>
+      <textarea data-content-merge-input="${field}" ${useSuggestion ? '' : 'disabled'}>${esc(useSuggestion ? suggested : original)}</textarea>
+    </div>`;
+  }).join('');
+  $('#contentFixEvidence').innerHTML = contentFixEvidenceHtml(result);
   $('#contentFixModal').hidden = false;
 }
 
@@ -5079,45 +5188,15 @@ function closeContentFixReview() {
 function applyContentFixReview() {
   const review = activeContentFixReview;
   if (!review?.result?.contentFix) return;
-  const { result } = review;
-  const article = ARTICLES.find(item => item.id === result.articleId);
-  const card = article?.knowledge.find(item => item.id === result.cardId);
-  if (!card) return;
-  const previous = {
-    one: card.one,
-    body: card.body,
-    cases: card.cases
-  };
-  S.knowledgeContentFixBackups = [{
-    id: `content-fix-${Date.now()}`,
-    createdAt: Date.now(),
-    articleId: result.articleId,
-    cardId: result.cardId,
-    previous
-  }, ...(S.knowledgeContentFixBackups || [])].slice(0, 20);
-  S.knowledgeOverrides[result.articleId] = S.knowledgeOverrides[result.articleId] || {};
-  const existing = S.knowledgeOverrides[result.articleId][result.cardId] || {};
-  const override = {
-    ...existing,
-    one: result.contentFix.one,
-    body: result.contentFix.body,
-    cases: result.contentFix.cases,
-    contentFixSource: result.contentFix.source,
-    contentFixedAt: Date.now()
-  };
-  S.knowledgeOverrides[result.articleId][result.cardId] = override;
-  Object.assign(card, {
-    one: override.one,
-    body: override.body,
-    cases: override.cases,
-    contentFixSource: override.contentFixSource,
-    contentFixedAt: override.contentFixedAt
-  });
-  result.one = override.one;
-  result.body = override.body;
-  result.cases = override.cases;
-  result.contentWarnings = [];
-  result.contentFixStatus = 'applied';
+  const content = Object.fromEntries(CONTENT_FIX_FIELDS.map(([field]) => {
+    const selected = $(`[data-content-merge-select="${field}"]`)?.checked;
+    const value = selected
+      ? $(`[data-content-merge-input="${field}"]`)?.value
+      : review.originalContent[field];
+    return [field, String(value || '')];
+  }));
+  if (!applyKnowledgeContentPatch(review.result, content)) return;
+  categoryRevalidationState?.contentSelected?.delete(review.key);
   save();
   closeContentFixReview();
   renderKB();
@@ -5190,6 +5269,7 @@ async function runCategoryRevalidation() {
       results,
       coverage,
       selected: new Set(defaultSelected),
+      contentSelected: new Set(),
       running: false,
       progress: 100,
       error: '',
@@ -5224,7 +5304,8 @@ async function runCategoryRevalidation() {
       running: false,
       error: message,
       results: [],
-      selected: new Set()
+      selected: new Set(),
+      contentSelected: new Set()
     });
     if (!session.target) lastCategoryRevalidationSession = session;
     if (categoryRevalidationState === session) {
@@ -5240,64 +5321,74 @@ async function runCategoryRevalidation() {
 
 function applyCategoryRevalidation() {
   const state = categoryRevalidationState;
-  if (!state?.selected?.size) return;
-  const selected = state.results.filter(result =>
+  if (!state) return;
+  const selectedCategories = state.results.filter(result =>
     state.selected.has(`${result.articleId}:${result.cardId}`) &&
     result.changed &&
     result.evidence?.independentSufficient === true);
-  if (!selected.length) return;
-  const backup = {
-    id: `category-revalidation-${Date.now()}`,
-    createdAt: Date.now(),
-    entries: selected.map(result => {
+  const selectedContent = state.results.filter(result =>
+    state.contentSelected?.has(`${result.articleId}:${result.cardId}`) &&
+    result.contentFix);
+  if (!selectedCategories.length && !selectedContent.length) return;
+  if (selectedCategories.length) {
+    const backup = {
+      id: `category-revalidation-${Date.now()}`,
+      createdAt: Date.now(),
+      entries: selectedCategories.map(result => {
+        const article = ARTICLES.find(item => item.id === result.articleId);
+        const card = article?.knowledge.find(item => item.id === result.cardId);
+        return {
+          articleId: result.articleId,
+          cardId: result.cardId,
+          previousOverride: S.knowledgeOverrides?.[result.articleId]?.[result.cardId] || null,
+          previous: card ? {
+            category: card.category,
+            categories: card.categories,
+            cardType: card.cardType,
+            categoryReason: card.categoryReason,
+            categoryConfidence: card.categoryConfidence,
+            categoryLocked: card.categoryLocked === true
+          } : null
+        };
+      })
+    };
+    for (const result of selectedCategories) {
       const article = ARTICLES.find(item => item.id === result.articleId);
       const card = article?.knowledge.find(item => item.id === result.cardId);
-      return {
-        articleId: result.articleId,
-        cardId: result.cardId,
-        previousOverride: S.knowledgeOverrides?.[result.articleId]?.[result.cardId] || null,
-        previous: card ? {
-          category: card.category,
-          categories: card.categories,
-          cardType: card.cardType,
-          categoryReason: card.categoryReason,
-          categoryConfidence: card.categoryConfidence,
-          categoryLocked: card.categoryLocked === true
-        } : null
+      if (!card) continue;
+      const existingOverride = S.knowledgeOverrides?.[result.articleId]?.[result.cardId] || {};
+      const override = {
+        ...existingOverride,
+        category: result.suggested.category,
+        categories: result.suggested.categories,
+        cardType: result.suggested.cardType,
+        categoryReason: result.categoryReason,
+        categoryConfidence: result.categoryConfidence,
+        categoryLocked: true,
+        categorySources: result.sources || [],
+        categoryVerifiedAt: Date.now()
       };
-    })
-  };
-  for (const result of selected) {
-    const article = ARTICLES.find(item => item.id === result.articleId);
-    const card = article?.knowledge.find(item => item.id === result.cardId);
-    if (!card) continue;
-    const existingOverride = S.knowledgeOverrides?.[result.articleId]?.[result.cardId] || {};
-    const override = {
-      ...existingOverride,
-      category: result.suggested.category,
-      categories: result.suggested.categories,
-      cardType: result.suggested.cardType,
-      categoryReason: result.categoryReason,
-      categoryConfidence: result.categoryConfidence,
-      categoryLocked: true,
-      categorySources: result.sources || [],
-      categoryVerifiedAt: Date.now()
-    };
-    S.knowledgeOverrides[result.articleId] = S.knowledgeOverrides[result.articleId] || {};
-    S.knowledgeOverrides[result.articleId][result.cardId] = override;
-    Object.assign(card, override);
+      S.knowledgeOverrides[result.articleId] = S.knowledgeOverrides[result.articleId] || {};
+      S.knowledgeOverrides[result.articleId][result.cardId] = override;
+      Object.assign(card, override);
+    }
+    S.knowledgeRevalidationBackups = [backup, ...(S.knowledgeRevalidationBackups || [])].slice(0, 20);
   }
-  S.knowledgeRevalidationBackups = [backup, ...(S.knowledgeRevalidationBackups || [])].slice(0, 20);
+  for (const result of selectedContent) {
+    applyKnowledgeContentPatch(result, contentFixDefaultMerge(result));
+  }
   save();
   state.selected.clear();
+  state.contentSelected.clear();
   renderCategoryRevalidationPreview();
   renderKB();
   if (cur) renderSide();
   if (activeKnowledge) renderKnowledgeDetail();
-  $('#revalidationStatus').textContent = `已应用 ${selected.length} 张卡片的分类核验结果。`;
+  $('#revalidationStatus').textContent =
+    `已应用 ${selectedCategories.length} 张分类变更、${selectedContent.length} 张内容完善。`;
   $('#revalidationStatus').style.color = 'var(--teal)';
-  $('#btnUndoCategoryRevalidation').hidden = false;
-  toast(`已应用 ${selected.length} 张分类变更`);
+  $('#btnUndoCategoryRevalidation').hidden = !selectedCategories.length;
+  toast(`已应用 ${selectedCategories.length} 张分类变更、${selectedContent.length} 张内容完善`);
 }
 
 function undoCategoryRevalidation() {
@@ -5669,7 +5760,18 @@ function wireExport() {
     if (pick) {
       if (pick.checked) categoryRevalidationState.selected.add(pick.dataset.revalidationPick);
       else categoryRevalidationState.selected.delete(pick.dataset.revalidationPick);
-      $('#btnApplyCategoryRevalidation').disabled = categoryRevalidationState.selected.size === 0;
+      $('#btnApplyCategoryRevalidation').disabled =
+        categoryRevalidationState.selected.size === 0 &&
+        categoryRevalidationState.contentSelected.size === 0;
+      return;
+    }
+    const contentPick = e.target.closest('[data-content-fix-pick]');
+    if (contentPick) {
+      if (contentPick.checked) categoryRevalidationState.contentSelected.add(contentPick.dataset.contentFixPick);
+      else categoryRevalidationState.contentSelected.delete(contentPick.dataset.contentFixPick);
+      $('#btnApplyCategoryRevalidation').disabled =
+        categoryRevalidationState.selected.size === 0 &&
+        categoryRevalidationState.contentSelected.size === 0;
     }
   });
   $('#btnToggleRevalidationFilters').addEventListener('click', () => {
@@ -5716,15 +5818,34 @@ function wireExport() {
   });
   $('#contentFixModal').addEventListener('click', (e) => {
     if (e.target.closest('[data-close]') || e.target.id === 'btnCancelContentFix') closeContentFixReview();
-    if (e.target.id === 'btnApplyContentFix') applyContentFixReview();
+    if (e.target.id === 'btnApplyContentFix') {
+      applyContentFixReview();
+      return;
+    }
+    const mergeToggle = e.target.closest('[data-content-merge-select]');
+    if (mergeToggle && activeContentFixReview) {
+      const field = mergeToggle.dataset.contentMergeSelect;
+      const input = $(`[data-content-merge-input="${field}"]`);
+      if (input) {
+        input.disabled = !mergeToggle.checked;
+        input.value = mergeToggle.checked
+          ? activeContentFixReview.suggestedContent[field] || ''
+          : activeContentFixReview.originalContent[field] || '';
+      }
+    }
   });
   $('#btnRunCategoryRevalidation').addEventListener('click', runCategoryRevalidation);
   $('#btnApplyCategoryRevalidation').addEventListener('click', applyCategoryRevalidation);
   $('#btnUndoCategoryRevalidation').addEventListener('click', undoCategoryRevalidation);
 
-  $('#exportList').addEventListener('change', () => {
+  $('#exportList').addEventListener('change', (event) => {
+    const input = event.target.closest('input[value]');
+    if (!input) return;
     S.exportPicks.initialized = true;
-    S.exportPicks.articleIds = $$('#exportList input:checked').map(input => input.value);
+    const ids = new Set(S.exportPicks.articleIds);
+    if (input.checked) ids.add(input.value);
+    else ids.delete(input.value);
+    S.exportPicks.articleIds = [...ids];
     save();
     renderExportSelectionState();
   });
@@ -5741,7 +5862,17 @@ function wireExport() {
     save();
     renderExport();
   });
-  ['expZh', 'expVocab', 'expKnow', 'expAnalysis', 'expNotes'].forEach(id => {
+  $('#exportArticleSearch').addEventListener('input', e => {
+    S.exportPicks.articleQuery = e.target.value;
+    save();
+    renderExport();
+  });
+  $('#exportArticleSort').addEventListener('change', e => {
+    S.exportPicks.articleSort = e.target.value;
+    save();
+    renderExport();
+  });
+  ['expZh', 'expVocab', 'expKnow', 'expAnalysis', 'expMindMap', 'expNotes'].forEach(id => {
     $('#' + id).addEventListener('change', () => {
       S.exportPicks.options = readExportOptions();
       save();
@@ -5900,6 +6031,7 @@ function readExportOptions() {
     vocab: $('#expVocab').checked,
     know: $('#expKnow').checked,
     analysis: $('#expAnalysis').checked,
+    mindMap: $('#expMindMap').checked,
     notes: $('#expNotes').checked,
     focus: $('#exportFocusSelect').value || 'article'
   };
@@ -5911,6 +6043,7 @@ function applyExportOptions(options = S.exportPicks.options) {
   $('#expVocab').checked = resolved.vocab !== false;
   $('#expKnow').checked = resolved.know !== false;
   $('#expAnalysis').checked = resolved.analysis !== false;
+  $('#expMindMap').checked = resolved.mindMap !== false;
   $('#expNotes').checked = resolved.notes === true;
   $('#exportFocusSelect').value = resolved.focus || 'article';
 }
@@ -5999,12 +6132,37 @@ function renderExport() {
   const knownIds = new Set(ARTICLES.map(article => article.id));
   S.exportPicks.articleIds = S.exportPicks.articleIds.filter(id => knownIds.has(id));
   applyExportOptions();
-  $('#exportList').innerHTML = ARTICLES.map(a => `
+  const query = String(S.exportPicks.articleQuery || '').trim().toLowerCase();
+  const sort = S.exportPicks.articleSort || 'date-desc';
+  const topicName = id => (TOPICS.find(topic => topic.id === id) || {}).name || '';
+  const pool = ARTICLES
+    .filter(article => !query || [
+      article.title,
+      article.source,
+      topicName(article.topic),
+      article.deck
+    ].join(' ').toLowerCase().includes(query))
+    .slice()
+    .sort((left, right) => {
+      if (sort === 'date-asc') return String(left.date).localeCompare(String(right.date));
+      if (sort === 'title-asc') {
+        return left.title.localeCompare(right.title, 'en', { sensitivity: 'base', numeric: true }) ||
+          String(right.date).localeCompare(String(left.date));
+      }
+      if (sort === 'source-asc') {
+        return String(left.source).localeCompare(String(right.source), 'en') ||
+          String(right.date).localeCompare(String(left.date));
+      }
+      return String(right.date).localeCompare(String(left.date));
+    });
+  $('#exportArticleSearch').value = S.exportPicks.articleQuery || '';
+  $('#exportArticleSort').value = sort;
+  $('#exportList').innerHTML = pool.map(a => `
     <label class="exp-row">
       <input type="checkbox" value="${esc(a.id)}" ${S.exportPicks.articleIds.includes(a.id) ? 'checked' : ''}>
       <span class="et">${esc(a.title)}</span>
       <span class="em">${esc(a.source)} · ${a.level}</span>
-    </label>`).join('');
+    </label>`).join('') || '<div class="empty-tip compact">没有匹配的文章</div>';
   renderExportSelectionState();
   renderExportArchive();
 }
@@ -6046,6 +6204,9 @@ function renderExportAnalysisSummary(list = selectedArticles(), analysis = selec
           paragraph.analysis?.english?.longSentence ||
           paragraph.analysis?.english?.grammar ||
           paragraph.analysis?.english?.expression ||
+          paragraph.analysis?.focus?.label ||
+          paragraph.analysis?.focus?.guidance ||
+          (paragraph.analysis?.focus?.recommendations || []).length ||
           paragraph.analysis?.finance?.term ||
           paragraph.analysis?.finance?.background ||
           paragraph.analysis?.finance?.relevance
@@ -6081,7 +6242,13 @@ function renderExportAnalysisSummary(list = selectedArticles(), analysis = selec
       <div class="export-analysis-picks">
         ${indices.map(({ paragraph, index }) => {
           const excerpt = decodeHtmlText(paragraph.en).replace(/\{\{|\}\}/g, '').replace(/\s+/g, ' ').trim();
-          const summary = paragraph.analysis?.english?.longSentence ||
+          const focus = paragraph.analysis?.focus || {};
+          const focusSummary = focus.guidance ||
+            (focus.recommendations || [])[0] ||
+            '';
+          const summary = focusSummary
+            ? `${focus.label || '学习侧重'}：${focusSummary}`
+            : paragraph.analysis?.english?.longSentence ||
             paragraph.analysis?.english?.grammar ||
             paragraph.analysis?.finance?.background ||
             paragraph.note ||
@@ -6244,31 +6411,54 @@ function handoutAnalysisHtml(article, options) {
         ['背景机制', finance.background],
         ['文章关联', finance.relevance]
       ].filter(([, value]) => value);
+      const focusRows = [
+        ['重点', focus.guidance],
+        ['推荐表达', (focus.recommendations || []).join(' · ')]
+      ].filter(([, value]) => value);
+      const hasFocus = Boolean(focus.label || focusRows.length);
       return `<article class="analysis-selection">
         <div class="analysis-selection-head">
           <span>PARAGRAPH ${String(index + 1).padStart(2, '0')}</span>
           <b>第 ${index + 1} 段</b>
         </div>
         <blockquote>${esc(decodeHtmlText(paragraph.en).replace(/\{\{|\}\}/g, ''))}</blockquote>
-        <div class="analysis-selection-grid">
+        <div class="analysis-selection-grid ${hasFocus ? 'has-focus' : ''}">
           <section class="analysis-column english-column">
             <h4>英语层</h4>
             ${englishRows.map(([label, value]) => `<p><b>${label}</b>${esc(value)}</p>`).join('') || '<p class="muted">暂无英语层解析</p>'}
           </section>
+          ${hasFocus ? `<section class="analysis-column focus-column">
+            <h4>${esc(focus.label || '学习侧重')}</h4>
+            ${focusRows.map(([label, value]) => `<p><b>${label}</b>${esc(value)}</p>`).join('') || '<p class="muted">暂无学习侧重解析</p>'}
+          </section>` : ''}
           <section class="analysis-column finance-column">
             <h4>金融层</h4>
             ${financeRows.map(([label, value]) => `<p><b>${label}</b>${esc(value)}</p>`).join('') || '<p class="muted">暂无金融层解析</p>'}
           </section>
         </div>
-        ${(focus.label || focus.guidance || (focus.recommendations || []).length) ? `
-        <div class="analysis-focus-note">
-          <h4>${esc(focus.label || '学习侧重')}</h4>
-          ${focus.guidance ? `<p>${esc(focus.guidance)}</p>` : ''}
-          ${(focus.recommendations || []).length ? `<div>${focus.recommendations.map(item =>
-            `<span>${esc(item)}</span>`).join('')}</div>` : ''}
-        </div>` : ''}
       </article>`;
     }).join('')}
+  </section>`;
+}
+
+function handoutMindMapTreeHtml(node, depth = 1) {
+  if (!node?.label) return '';
+  const kind = MIND_MAP_KIND_LABELS[node.kind] || '补充';
+  const children = (node.children || []).map(child => handoutMindMapTreeHtml(child, depth + 1)).join('');
+  return `<li class="mind-map-export-node depth-${depth}">
+    <span>${esc(kind)}</span><b>${esc(node.label)}</b>
+    ${children ? `<ul>${children}</ul>` : ''}
+  </li>`;
+}
+
+function handoutMindMapHtml(article, options) {
+  if (!options.mindMap) return '';
+  const map = S.mindMaps?.[article.id];
+  if (!map?.root) return '';
+  return `<section class="handout-section mind-map-section">
+    <div class="section-heading"><span>MAP</span><h2>文章思维导图</h2><small>${esc(map.title || article.title)}</small></div>
+    ${map.summary ? `<p class="mind-map-export-summary">${esc(map.summary)}</p>` : ''}
+    <ul class="mind-map-export-tree">${handoutMindMapTreeHtml(map.root)}</ul>
   </section>`;
 }
 
@@ -6298,6 +6488,7 @@ function handoutArticleHtml(article, number, options) {
       </div>
     </section>
     ${handoutAnalysisHtml(article, options)}
+    ${handoutMindMapHtml(article, options)}
     ${options.vocab && vocabulary.length ? `<section class="handout-section vocabulary-section">
       <div class="section-heading"><span>${options.analysis ? '04' : '03'}</span><h2>本篇词汇</h2><small>${esc(exportVocabularyFocusLabel(article, options))}</small></div>
       <table class="vocab-table">
@@ -6337,6 +6528,7 @@ function buildHandoutHtml(list, options, meta = {}) {
     options.vocab && '本篇词汇',
     options.know && '知识卡',
     options.analysis && analysisCount && `${analysisCount} 段精读解析`,
+    options.mindMap && '文章思维导图',
     options.notes && '我的标注'
   ].filter(Boolean);
   return `<!doctype html>
@@ -6406,10 +6598,13 @@ h1, h2, h3, h4, p { margin-top: 0; }
 .analysis-selection-head b { color: #514b46; font-weight: 600; }
 .analysis-selection blockquote { margin: 0 0 4mm; padding-left: 4mm; border-left: 2px solid #b84239; color: #514b46; font: 9.5pt/1.7 Georgia, serif; }
 .analysis-selection-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; }
+.analysis-selection-grid.has-focus { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .analysis-column { padding: 3mm; border-top: 2px solid #4f5f57; background: #fbf8f2; }
 .finance-column { border-top-color: #c48a27; }
+.focus-column { border-top-color: #b67962; }
 .analysis-column h4 { margin-bottom: 2mm; color: #4f5f57; font-size: 9pt; }
 .finance-column h4 { color: #8a5b13; }
+.focus-column h4 { color: #9b594f; }
 .analysis-column p { margin-bottom: 2.2mm; color: #514b46; font-size: 8.5pt; line-height: 1.65; }
 .analysis-column p b { display: block; margin-bottom: .6mm; color: #211f1d; font-size: 8pt; }
 .analysis-column .muted { color: #a99d91; }
@@ -6418,6 +6613,15 @@ h1, h2, h3, h4, p { margin-top: 0; }
 .analysis-focus-note p { margin-bottom: 2mm; color: #514b46; font-size: 8.5pt; line-height: 1.65; }
 .analysis-focus-note div { display: flex; flex-wrap: wrap; gap: 2mm; }
 .analysis-focus-note span { padding: 1mm 2mm; border: 1px solid #d8cec1; color: #4f5f57; font-size: 8pt; }
+.mind-map-section { break-before: page; }
+.mind-map-export-summary { margin: 0 0 4mm; color: #514b46; font-size: 9pt; line-height: 1.7; }
+.mind-map-export-tree, .mind-map-export-tree ul { list-style: none; margin: 0; padding-left: 6mm; }
+.mind-map-export-tree { padding-left: 0; }
+.mind-map-export-node { position: relative; margin: 2.5mm 0; padding: 2.5mm 3mm; border-left: 2px solid #b67962; background: #fbf8f2; break-inside: avoid; }
+.mind-map-export-node:before { content: ""; position: absolute; left: -6mm; top: 5mm; width: 4mm; border-top: 1px solid #d8cec1; }
+.mind-map-export-tree > .mind-map-export-node:before { display: none; }
+.mind-map-export-node > span { display: inline-block; margin-right: 2mm; color: #9b594f; font-size: 7.5pt; }
+.mind-map-export-node > b { color: #211f1d; font-size: 9pt; }
 .knowledge-section { break-before: page; }
 .knowledge-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; }
 .knowledge-card { break-inside: avoid; padding: 4mm; border: 1px solid #d8cec1; border-top: 2px solid #211f1d; background: #fbf8f2; }
@@ -6521,15 +6725,32 @@ async function exportPdf() {
 }
 
 function selectedArticles() {
-  const ids = $$('#exportList input:checked').map(i => i.value);
-  return ARTICLES.filter(a => ids.includes(a.id));
+  const ids = new Set(S.exportPicks?.articleIds || []);
+  return ARTICLES.filter(article => ids.has(article.id));
+}
+
+function mindMapMarkdownLines(node, depth = 0) {
+  if (!node?.label) return [];
+  const indent = '  '.repeat(depth);
+  const kind = MIND_MAP_KIND_LABELS[node.kind] || '补充';
+  return [
+    `${indent}- **${node.label}** · ${kind}`,
+    ...(node.children || []).flatMap(child => mindMapMarkdownLines(child, depth + 1))
+  ];
 }
 
 function exportMarkdown() {
   const list = selectedArticles();
   if (!list.length) return toast('请先勾选至少一篇文章');
   const options = readExportOptions();
-  const { zh: withZh, vocab: withVocab, know: withKnow, analysis: withAnalysis, notes: withNotes } = options;
+  const {
+    zh: withZh,
+    vocab: withVocab,
+    know: withKnow,
+    analysis: withAnalysis,
+    mindMap: withMindMap,
+    notes: withNotes
+  } = options;
   S.exportPicks.options = options;
 
   let md = `# FinLens 财经外刊精读讲义\n\n> 导出时间：${new Date().toLocaleString('zh-CN')}　|　篇数：${list.length}\n\n---\n\n`;
@@ -6572,13 +6793,19 @@ function exportMarkdown() {
             focus.guidance || '',
             ...(focus.recommendations || []).map(item => `推荐表达：${item}`)
           ].filter(Boolean);
+          if (englishParts.length) md += `**英语层**\n\n${englishParts.join('\n\n')}\n\n`;
           if (focus.label || focusParts.length) {
             md += `**${focus.label || '学习侧重'}**\n\n${focusParts.join('\n\n')}\n\n`;
           }
-          if (englishParts.length) md += `**英语层**\n\n${englishParts.join('\n\n')}\n\n`;
           if (financeParts.length) md += `**金融层**\n\n${financeParts.join('\n\n')}\n\n`;
         });
       }
+    }
+    if (withMindMap && S.mindMaps?.[a.id]?.root) {
+      const map = S.mindMaps[a.id];
+      md += `### 文章思维导图\n\n`;
+      if (map.summary) md += `${map.summary}\n\n`;
+      md += `${mindMapMarkdownLines(map.root).join('\n')}\n\n`;
     }
     if (withVocab) {
       const vocabulary = exportVocabularyFor(a, options);
@@ -7313,6 +7540,36 @@ function activeRateDetailText(item) {
     + `${item.targetCompleted ? ' · 当日达标' : ''}`;
 }
 
+function positionChartHoverTip(x, y) {
+  const tip = $('#chartHoverTip');
+  if (!tip || tip.hidden) return;
+  const margin = 12;
+  const gap = 12;
+  const rect = tip.getBoundingClientRect();
+  let left = x + gap;
+  let top = y + gap;
+  if (left + rect.width > window.innerWidth - margin) left = x - rect.width - gap;
+  if (top + rect.height > window.innerHeight - margin) top = y - rect.height - gap;
+  tip.style.left = `${Math.max(margin, Math.min(left, window.innerWidth - rect.width - margin))}px`;
+  tip.style.top = `${Math.max(margin, Math.min(top, window.innerHeight - rect.height - margin))}px`;
+}
+
+function showChartHoverTip(target, x, y) {
+  const tip = $('#chartHoverTip');
+  if (!tip || !target?.dataset?.chartDetail) return;
+  tip.textContent = target.dataset.chartDetail;
+  tip.hidden = false;
+  positionChartHoverTip(
+    Number.isFinite(x) ? x : target.getBoundingClientRect().left + target.getBoundingClientRect().width / 2,
+    Number.isFinite(y) ? y : target.getBoundingClientRect().top
+  );
+}
+
+function hideChartHoverTip() {
+  const tip = $('#chartHoverTip');
+  if (tip) tip.hidden = true;
+}
+
 function renderLearningActiveRateChart() {
   const container = $('#learningActiveRateChart');
   if (!container) return;
@@ -7484,6 +7741,28 @@ function wirePlan() {
       openArticle(article.dataset.openPlanArticle);
     }
   });
+  root?.addEventListener('pointerover', (event) => {
+    const target = event.target.closest('[data-chart-detail]');
+    if (target) showChartHoverTip(target, event.clientX, event.clientY);
+  });
+  root?.addEventListener('pointermove', (event) => {
+    const target = event.target.closest('[data-chart-detail]');
+    if (target && !$('#chartHoverTip')?.hidden) showChartHoverTip(target, event.clientX, event.clientY);
+  });
+  root?.addEventListener('pointerout', (event) => {
+    const target = event.target.closest('[data-chart-detail]');
+    if (!target || target.contains(event.relatedTarget)) return;
+    hideChartHoverTip();
+  });
+  root?.addEventListener('focusin', (event) => {
+    const target = event.target.closest('[data-chart-detail]');
+    if (target) {
+      const rect = target.getBoundingClientRect();
+      showChartHoverTip(target, rect.left + rect.width / 2, rect.top);
+    }
+  });
+  root?.addEventListener('focusout', hideChartHoverTip);
+  root?.addEventListener('scroll', hideChartHoverTip, true);
   root?.addEventListener('change', (event) => {
     const target = event.target.closest('[data-plan-target]');
     if (target) {

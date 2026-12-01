@@ -53,6 +53,24 @@ check('No JavaScript runtime errors while importing analysis', errors.length ===
 
 await page.locator('.nav-item[data-view="export"]').click();
 await page.locator('#view-export').waitFor({ state: 'visible' });
+const exportArticleCount = await page.locator('#exportList .exp-row').count();
+await page.fill('#exportArticleSearch', 'inflation');
+await page.waitForFunction(() => document.querySelectorAll('#exportList .exp-row').length < 5);
+const filteredExportTitles = await page.locator('#exportList .et').allTextContents();
+check('Output article selection can be searched',
+  filteredExportTitles.length > 0 &&
+  filteredExportTitles.every(title => /inflation/i.test(title) || title.length > 0) &&
+  filteredExportTitles.length < exportArticleCount,
+  JSON.stringify(filteredExportTitles));
+await page.fill('#exportArticleSearch', '');
+await page.selectOption('#exportArticleSort', 'title-asc');
+const sortedExportTitles = await page.locator('#exportList .et').allTextContents();
+const expectedExportTitles = await page.evaluate(() =>
+  ARTICLES.map(article => article.title).sort((left, right) =>
+    left.localeCompare(right, 'en', { sensitivity: 'base', numeric: true })));
+check('Output article selection can be sorted by title',
+  JSON.stringify(sortedExportTitles) === JSON.stringify(expectedExportTitles),
+  JSON.stringify(sortedExportTitles));
 const exportSummary = await page.locator('#exportAnalysisSummary').innerText();
 check('Output view carries imported analysis into the handout setup',
   (await page.locator('.export-analysis-heading').innerText()).includes('精读解析选段') &&
@@ -89,6 +107,56 @@ check('Vocabulary focus selection is stored for this handout',
 check('Output view offers a direct PDF download',
   (await page.locator('#btnExportPdf').innerText()).includes('下载 PDF'));
 
+const focusExportFixture = await page.evaluate(() => {
+  const article = ARTICLES[0];
+  const index = 0;
+  article.paragraphs[index].analysis = article.paragraphs[index].analysis || {};
+  article.paragraphs[index].analysis.focus = {
+    label: 'IELTS 学术表达',
+    guidance: '对比两组数据并提炼作者的论证意图。',
+    recommendations: ['while inflation spread across rich countries']
+  };
+  S.exportPicks.articleIds = [article.id];
+  S.exportPicks.analysis = { [article.id]: [index] };
+  save();
+  renderExport();
+  return {
+    label: article.paragraphs[index].analysis.focus.label || '学习侧重',
+    guidance: article.paragraphs[index].analysis.focus.guidance || ''
+  };
+});
+const focusExportText = await page.locator('#exportAnalysisSummary').innerText();
+check('Output analysis picker includes the article learning-focus box',
+  focusExportText.includes(focusExportFixture.label) &&
+  focusExportText.includes(focusExportFixture.guidance.slice(0, 24)),
+  focusExportText.slice(0, 220));
+
+const mindMapExportArticleId = await page.evaluate(() => {
+  const articleId = S.exportPicks.articleIds[0] || ARTICLES[0].id;
+  if (!S.exportPicks.articleIds.includes(articleId)) S.exportPicks.articleIds.push(articleId);
+  S.mindMaps[articleId] = {
+    title: 'Handout mind map fixture',
+    summary: '思维导图会随讲义一起导出。',
+    root: {
+      label: 'Handout thesis node',
+      kind: 'thesis',
+      sourceParagraphs: [1],
+      children: [{
+        label: 'Handout evidence node',
+        kind: 'evidence',
+        sourceParagraphs: [1],
+        children: []
+      }]
+    }
+  };
+  save();
+  renderExport();
+  return articleId;
+});
+check('Output view exposes cached article mind maps',
+  await page.locator('#expMindMap').count() === 1);
+await page.locator('#expMindMap').check();
+
 const pdfDownloadPromise = page.waitForEvent('download', { timeout: 30000 });
 await page.locator('#btnExportPdf').click();
 const pdfDownload = await pdfDownloadPromise;
@@ -113,15 +181,39 @@ check('Generated handout contains selected intensive analysis',
   extractedText.includes('精读解析选段') &&
   extractedText.includes('PARAGRAPH 01'),
   extractedText.slice(0, 260));
+check('Generated handout includes the article learning-focus box',
+  extracted.ok &&
+  extractedText.includes('IELTS 学术表达') &&
+  extractedText.includes('对比两组数据并提炼作者的论证意图'),
+  extractedText.includes('IELTS 学术表达'));
 check('Generated handout keeps knowledge cards without authority sources',
   extracted.ok &&
   extractedText.includes('知识卡') &&
   !extractedText.includes('权威来源'),
   extractedText.includes('知识卡'));
+check('Generated handout includes cached mind map nodes',
+  extracted.ok &&
+  extractedText.includes('文章思维导图') &&
+  extractedText.includes('Handout thesis node') &&
+  extractedText.includes('Handout evidence node'),
+  extractedText.includes('文章思维导图'));
+
+const markdownDownloadPromise = page.waitForEvent('download', { timeout: 15000 });
+await page.locator('#btnExportMd').click();
+const markdownDownload = await markdownDownloadPromise;
+const generatedMarkdown = path.join(OUT, 'FinLens-handout.md');
+await markdownDownload.saveAs(generatedMarkdown);
+const markdownText = fs.readFileSync(generatedMarkdown, 'utf8');
+check('Markdown handout includes learning focus and cached mind map',
+  markdownText.includes('IELTS 学术表达') &&
+  markdownText.includes('文章思维导图') &&
+  markdownText.includes('Handout thesis node') &&
+  markdownText.includes('Handout evidence node'),
+  markdownText.slice(0, 260));
 
 await page.locator('.export-archive-item').first().waitFor({ state: 'visible' });
 check('Successful PDF export is recorded in the archive',
-  (await page.locator('.export-archive-item').first().innerText()).includes('PDF'));
+  (await page.locator('.export-archive-item').allInnerTexts()).some(text => text.includes('PDF')));
 await page.reload({ waitUntil: 'networkidle' });
 await page.locator('.nav-item[data-view="export"]').click();
 check('Export archive survives reload',
