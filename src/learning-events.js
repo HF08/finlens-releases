@@ -221,8 +221,8 @@
     const plan = normalizePlan(state.studyPlans?.[date] || {
       date,
       items: [],
-      readTarget: 1,
-      wordTarget: 12
+      readTarget: state.settings?.readTarget || 1,
+      wordTarget: state.settings?.wordTarget || 12
     });
     const planItems = plan.items.map(item => ({
       ...item,
@@ -245,11 +245,11 @@
       planItems,
       targets: {
         readCompleted: articleReads.size >= plan.readTarget,
-        wordsCompleted: wordList.length >= plan.wordTarget
+        wordsCompleted: reviewedWords.length >= plan.wordTarget
       },
       completed: planItems.every(item => item.completed) &&
         articleReads.size >= plan.readTarget &&
-        wordList.length >= plan.wordTarget
+        reviewedWords.length >= plan.wordTarget
     };
   }
 

@@ -4,6 +4,10 @@
  * ========================================================== */
 
 const LS_KEY = 'finlens.v1';
+const IDB_STATE_POINTER_KEY = 'finlens.v1.indexeddb';
+const IDB_STATE_DB = 'finlens-state';
+const IDB_STATE_STORE = 'state';
+const IDB_STATE_RECORD = 'primary';
 const RESET_VERSION_KEY = 'finlens.dataResetVersion';
 const LEGACY_RECOVERY_MARKER_KEY = 'finlens.legacyRecoveryVersion';
 const LEGACY_RECOVERY_VERSION = '2026-11-12-backup-v1';
@@ -110,6 +114,9 @@ const DEFAULT_SETTINGS = {
 };
 
 let S = null;               // 由 boot() 中的 loadState() 填充
+let statePersistenceMode = 'local';
+let statePersistenceQueue = Promise.resolve();
+let persistenceErrorNotified = false;
 let cur = null;             // 当前文章对象
 let curIdx = [];            // 当前文章词汇索引
 let sideTab = 'vocab';
@@ -716,9 +723,13 @@ function normalizeUserMark(mark = {}, index = 0) {
   };
 }
 
-function loadState() {
+function loadState(rawOverride = undefined) {
   let raw = null;
-  try { raw = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch (e) { raw = null; }
+  try {
+    raw = rawOverride !== undefined
+      ? rawOverride
+      : JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+  } catch (e) { raw = null; }
   const base = {
     read: {}, words: {}, marks: {}, notes: {}, summaries: {}, tutor: {}, knowledgeTutor: {},
     dictionaries: {}, knowledgeDetails: {}, deletedArticleData: [],
@@ -849,9 +860,158 @@ function loadState() {
   TaskDomain.ensureState(st);
   return st;
 }
+
+function openIndexedStateDb() {
+  return new Promise((resolve, reject) => {
+    if (!globalThis.indexedDB) {
+      reject(new Error('当前环境不支持 IndexedDB'));
+      return;
+    }
+    const request = indexedDB.open(IDB_STATE_DB, 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(IDB_STATE_STORE)) {
+        db.createObjectStore(IDB_STATE_STORE);
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('无法打开本地数据库'));
+  });
+}
+
+async function readIndexedStateRecord() {
+  const db = await openIndexedStateDb();
+  try {
+    return await new Promise((resolve, reject) => {
+      const request = db.transaction(IDB_STATE_STORE, 'readonly')
+        .objectStore(IDB_STATE_STORE)
+        .get(IDB_STATE_RECORD);
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = () => reject(request.error || new Error('无法读取本地数据库'));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function writeIndexedStateRecord(record) {
+  const db = await openIndexedStateDb();
+  try {
+    await new Promise((resolve, reject) => {
+      const transaction = db.transaction(IDB_STATE_STORE, 'readwrite');
+      transaction.objectStore(IDB_STATE_STORE).put(record, IDB_STATE_RECORD);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error || new Error('无法写入本地数据库'));
+      transaction.onabort = () => reject(transaction.error || new Error('本地数据库写入已中止'));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function deleteIndexedStateRecord() {
+  const db = await openIndexedStateDb();
+  try {
+    await new Promise((resolve, reject) => {
+      const transaction = db.transaction(IDB_STATE_STORE, 'readwrite');
+      transaction.objectStore(IDB_STATE_STORE).delete(IDB_STATE_RECORD);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error || new Error('无法清理本地数据库'));
+      transaction.onabort = () => reject(transaction.error || new Error('本地数据库清理已中止'));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function loadPersistedStateRaw() {
+  let pointer = null;
+  try {
+    pointer = JSON.parse(localStorage.getItem(IDB_STATE_POINTER_KEY) || 'null');
+  } catch {}
+  if (pointer?.mode === 'indexeddb') {
+    try {
+      const record = await readIndexedStateRecord();
+      if (record?.state && typeof record.state === 'object') {
+        statePersistenceMode = 'indexeddb';
+        return record.state;
+      }
+    } catch (error) {
+      console.error('FinLens IndexedDB restore failed:', error);
+    }
+  }
+  statePersistenceMode = 'local';
+  try {
+    return JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+  } catch {
+    return null;
+  }
+}
+
+function snapshotStateForPersistence() {
+  if (typeof structuredClone === 'function') return structuredClone(S);
+  return JSON.parse(JSON.stringify(S));
+}
+
+function notifyPersistenceFailure(error) {
+  console.error('FinLens persistence failed:', error);
+  if (persistenceErrorNotified || !S || typeof toast !== 'function') return;
+  persistenceErrorNotified = true;
+  toast(`学习数据保存失败：${error.message || error}`);
+}
+
+function queueIndexedStatePersistence() {
+  const savedAt = Date.now();
+  const snapshot = snapshotStateForPersistence();
+  statePersistenceQueue = statePersistenceQueue
+    .catch(() => {})
+    .then(async () => {
+      await writeIndexedStateRecord({ state: snapshot, savedAt });
+      localStorage.setItem(IDB_STATE_POINTER_KEY, JSON.stringify({
+        mode: 'indexeddb',
+        savedAt
+      }));
+      localStorage.removeItem(LS_KEY);
+    })
+    .catch(error => {
+      notifyPersistenceFailure(error);
+      throw error;
+    });
+  return statePersistenceQueue;
+}
+
+function flushStatePersistence() {
+  return statePersistenceQueue;
+}
+
 function save() {
-  try { localStorage.setItem(LS_KEY, JSON.stringify(S)); } catch (e) {}
+  let persistence = Promise.resolve(true);
+  if (statePersistenceMode === 'local') {
+    try {
+      localStorage.setItem(LS_KEY, JSON.stringify(S));
+      localStorage.removeItem(IDB_STATE_POINTER_KEY);
+      scheduleAutoBackup();
+      return persistence;
+    } catch (error) {
+      console.warn('FinLens localStorage quota reached; switching to IndexedDB.', error);
+      statePersistenceMode = 'indexeddb';
+    }
+  }
+  persistence = queueIndexedStatePersistence();
   scheduleAutoBackup();
+  return persistence;
+}
+
+async function clearPersistentState() {
+  try {
+    localStorage.removeItem(LS_KEY);
+    localStorage.removeItem(IDB_STATE_POINTER_KEY);
+  } catch {}
+  try {
+    await deleteIndexedStateRecord();
+  } catch {}
+  statePersistenceMode = 'local';
+  statePersistenceQueue = Promise.resolve();
 }
 
 function applyOneTimeDataReset() {
@@ -865,14 +1025,16 @@ function applyOneTimeDataReset() {
   }
 }
 
-async function restoreLegacyBackupIfNeeded() {
+async function restoreLegacyBackupIfNeeded(currentOverride = undefined) {
   try {
     if (localStorage.getItem(LEGACY_RECOVERY_MARKER_KEY) === LEGACY_RECOVERY_VERSION) {
       return false;
     }
     let current = null;
     try {
-      current = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+      current = currentOverride !== undefined
+        ? currentOverride
+        : JSON.parse(localStorage.getItem(LS_KEY) || 'null');
     } catch {}
     const hasLearningContent = current && typeof current === 'object' && (
       (Array.isArray(current.custom) && current.custom.length) ||
@@ -925,6 +1087,8 @@ async function restoreLegacyBackupIfNeeded() {
       custom: Array.isArray(backup.custom) ? backup.custom : []
     };
     localStorage.setItem(LS_KEY, JSON.stringify(restored));
+    localStorage.removeItem(IDB_STATE_POINTER_KEY);
+    statePersistenceMode = 'local';
     localStorage.setItem(LEGACY_RECOVERY_MARKER_KEY, LEGACY_RECOVERY_VERSION);
     return true;
   } catch {
@@ -975,8 +1139,10 @@ function streak() {
 /* ================= 启动 ================= */
 async function boot() {
   const didReset = applyOneTimeDataReset();
-  const didRestoreLegacyBackup = await restoreLegacyBackupIfNeeded();
-  S = loadState();
+  if (didReset) await clearPersistentState();
+  const persistedRaw = await loadPersistedStateRaw();
+  const didRestoreLegacyBackup = await restoreLegacyBackupIfNeeded(persistedRaw);
+  S = loadState(didRestoreLegacyBackup ? undefined : persistedRaw);
   const recoveredArticleCount = await recoverMissingCustomArticles();
   const interruptedTaskCount = recoverInterruptedTasks();
   builtInArticles = ARTICLES.map(sanitizeArticleFields);
@@ -5644,7 +5810,7 @@ function wireExport() {
       } catch (e) {}
       const currentMwKey = storedMwKey || S.settings.mwApiKey || '';
       S = {
-        ...loadState(),
+        ...loadState(null),
         ...raw,
         settings: {
           ...DEFAULT_SETTINGS,
@@ -6872,20 +7038,25 @@ function renderStats() {
 }
 
 function renderGoal() {
-  const rt = S.settings.readTarget || 1;
-  const wt = S.settings.wordTarget || 12;
   const todaySummary = LearningEvents.summaryForDay(S, todayStr());
+  const rt = todaySummary.plan.readTarget;
+  const wt = todaySummary.plan.wordTarget;
+  const learned = todaySummary.learnedWords.length;
+  const reviewed = todaySummary.reviewedWords.length;
   S.today = {
     date: todayStr(),
     read: todaySummary.readCount,
-    words: todaySummary.words.length
+    words: learned + reviewed,
+    learned,
+    reviewed
   };
   $('#goalRead').textContent = Math.min(S.today.read, 99);
   $('#goalReadTarget').textContent = rt;
-  $('#goalWords').textContent = S.today.words;
+  $('#goalLearned').textContent = learned;
+  $('#goalWords').textContent = reviewed;
   $('#goalWordsTarget').textContent = wt;
   $('#barRead').style.width = Math.min(100, S.today.read / rt * 100) + '%';
-  $('#barWords').style.width = Math.min(100, S.today.words / wt * 100) + '%';
+  $('#barWords').style.width = Math.min(100, reviewed / Math.max(1, wt) * 100) + '%';
 }
 
 /* ================= 学习日历 ================= */
@@ -6945,6 +7116,7 @@ function saveDayPlan(date, patch = {}) {
   if (!plan) return null;
   S.studyPlans[date] = plan;
   save();
+  renderGoal();
   if (activeView === 'plan') renderPlanView();
   return plan;
 }
@@ -7035,10 +7207,11 @@ function renderPlanDay(summary) {
   body.innerHTML = `
     <div class="plan-targets">
       <label><span>精读目标</span><input type="number" min="1" max="10" value="${summary.plan.readTarget}" data-plan-target="readTarget"></label>
-      <label><span>词汇目标</span><input type="number" min="0" max="200" value="${summary.plan.wordTarget}" data-plan-target="wordTarget"></label>
+      <label><span>复习词量</span><input type="number" min="0" max="200" value="${summary.plan.wordTarget}" data-plan-target="wordTarget"></label>
       <div class="plan-target-state">
         <span class="${summary.targets.readCompleted ? 'done' : ''}">文章 ${summary.readCount}/${summary.plan.readTarget}</span>
-        <span class="${summary.targets.wordsCompleted ? 'done' : ''}">单词 ${summary.words.length}/${summary.plan.wordTarget}</span>
+        <span class="${summary.learnedWords.length ? 'done' : ''}">新学 ${summary.learnedWords.length} 词</span>
+        <span class="${summary.targets.wordsCompleted ? 'done' : ''}">复习 ${summary.reviewedWords.length}/${summary.plan.wordTarget}</span>
       </div>
     </div>
     <section class="plan-day-section">
@@ -7208,7 +7381,8 @@ function renderPlanView() {
   start.setDate(first.getDate() - ((first.getDay() + 6) % 7));
   const cells = [];
   let monthRead = 0;
-  let monthWords = 0;
+  let monthLearned = 0;
+  let monthReviewed = 0;
   let activeDays = 0;
   let completedDays = 0;
   for (let index = 0; index < 42; index += 1) {
@@ -7219,7 +7393,8 @@ function renderPlanView() {
     const sameMonth = date.getMonth() === planCursor.getMonth();
     if (sameMonth) {
       monthRead += summary.readCount;
-      monthWords += summary.words.length;
+      monthLearned += summary.learnedWords.length;
+      monthReviewed += summary.reviewedWords.length;
       if (summary.events.length) activeDays += 1;
       if (summary.completed) completedDays += 1;
     }
@@ -7230,7 +7405,8 @@ function renderPlanView() {
       <span class="plan-day-number">${date.getDate()}</span>
       <span class="plan-day-metrics">
         ${summary.readCount ? `<b>${summary.readCount} 篇</b>` : ''}
-        ${summary.words.length ? `<b>${summary.words.length} 词</b>` : ''}
+        ${summary.learnedWords.length ? `<b>新 ${summary.learnedWords.length}</b>` : ''}
+        ${summary.reviewedWords.length ? `<b>复 ${summary.reviewedWords.length}</b>` : ''}
       </span>
       <span class="plan-day-dots">${planned}</span>
     </button>`);
@@ -7238,7 +7414,8 @@ function renderPlanView() {
   $('#planCalendarGrid').innerHTML = cells.join('');
   $('#planMonthSummary').innerHTML = `
     <span><b>${monthRead}</b>精读</span>
-    <span><b>${monthWords}</b>单词</span>
+    <span><b>${monthLearned}</b>新学</span>
+    <span><b>${monthReviewed}</b>复习</span>
     <span><b>${activeDays}</b>学习日</span>
     <span><b>${completedDays}</b>达标日</span>`;
   renderPlanDay(LearningEvents.summaryForDay(S, planSelectedDate));
@@ -7443,7 +7620,12 @@ function wireSettings() {
       if (lastImportFailure) $('#importModal').hidden = false;
     }
   });
-  $('#editGoal').addEventListener('click', openLearningSettings);
+  $('#editGoal').addEventListener('click', () => {
+    const today = new Date();
+    planCursor = new Date(today.getFullYear(), today.getMonth(), 1);
+    planSelectedDate = todayStr(today);
+    switchView('plan');
+  });
 
   $('#setReadTarget').addEventListener('change', (e) => {
     const result = validateLearningTarget('readTarget', e.target.value);
@@ -7596,10 +7778,10 @@ function wireSettings() {
   });
   $('#btnCrawlNow').addEventListener('click', () => runCrawl({ silent: false }));
   $('#btnPing').addEventListener('click', checkServer);
-  $('#btnReset').addEventListener('click', () => {
+  $('#btnReset').addEventListener('click', async () => {
     if (!confirm('将清空全部学习记录（精读进度、生词本、标记、设置）。确定继续？')) return;
-    localStorage.removeItem(LS_KEY);
-    S = loadState();
+    await clearPersistentState();
+    S = loadState(null);
     location.reload();
   });
   $('#btnHelp').addEventListener('click', () => {

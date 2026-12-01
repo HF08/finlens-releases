@@ -34,6 +34,13 @@ try {
       score: 2,
       source: 'test'
     });
+    recordWordEvent('word-reviewed', {
+      articleId: article.id,
+      wordKey: `${article.id}:${article.vocab[0].w}`,
+      word: article.vocab[0].w,
+      score: 1,
+      source: 'test'
+    });
     return { date, articleId: article.id, day: dayPlanState(date) };
   });
 
@@ -79,7 +86,7 @@ try {
     ({ date, count }) => dayPlanState(date).items.length === count,
     { date: created.date, count: initialPlan.length }
   );
-  await page.locator('#editGoal').click();
+  await page.locator('[data-open-learning]').click();
   await page.locator('#settingsModal').waitFor({ state: 'visible' });
   const previousTargets = await page.evaluate(() => ({
     readTarget: S.settings.readTarget,

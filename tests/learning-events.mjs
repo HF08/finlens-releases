@@ -75,6 +75,15 @@ Learning.addEvent(state, {
   ts: at(2026, 11, 18, 10),
   source: 'cards'
 });
+Learning.addEvent(state, {
+  type: 'word-reviewed',
+  articleId: 'article-b',
+  wordKey: 'article-b:alpha',
+  word: 'alpha',
+  score: 1,
+  ts: at(2026, 11, 18, 11),
+  source: 'cards'
+});
 
 const summary = Learning.summaryForDay(state, '2026-11-24');
 assert.equal(summary.readCount, 1);
@@ -122,7 +131,7 @@ assert.equal(activeRate.at(-1).targetDays, 1);
 assert.equal(activeRate.at(-1).articleRead, 2);
 assert.equal(activeRate.at(-1).articleReview, 1);
 assert.equal(activeRate.at(-1).wordLearned, 2);
-assert.equal(activeRate.at(-1).wordReviewed, 1);
+assert.equal(activeRate.at(-1).wordReviewed, 2);
 assert.equal(activeRate.at(-1).dayActive, true);
 
 const legacy = {
