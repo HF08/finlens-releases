@@ -169,6 +169,7 @@
       date,
       items,
       readTarget: Math.max(1, Math.min(10, Number(input.readTarget) || 1)),
+      newWordTarget: Math.max(0, Math.min(200, Number(input.newWordTarget) || 0)),
       wordTarget: Math.max(0, Math.min(200, Number(input.wordTarget) || 12)),
       note: String(input.note || '').trim().slice(0, 500),
       createdAt: Number(input.createdAt) || Date.now(),
@@ -218,10 +219,12 @@
     const legacyCount = events
       .filter(event => event.type === 'legacy-day')
       .reduce((total, event) => total + Math.max(1, event.legacyCount), 0);
+    const hasPlan = Object.hasOwn(state.studyPlans || {}, date);
     const plan = normalizePlan(state.studyPlans?.[date] || {
       date,
       items: [],
       readTarget: state.settings?.readTarget || 1,
+      newWordTarget: state.settings?.newWordTarget ?? 10,
       wordTarget: state.settings?.wordTarget || 12
     });
     const planItems = plan.items.map(item => ({
@@ -241,14 +244,17 @@
       learnedWords,
       reviewedWords,
       legacyCount,
+      hasPlan,
       plan,
       planItems,
       targets: {
         readCompleted: articleReads.size >= plan.readTarget,
+        newWordsCompleted: learnedWords.length >= plan.newWordTarget,
         wordsCompleted: reviewedWords.length >= plan.wordTarget
       },
       completed: planItems.every(item => item.completed) &&
         articleReads.size >= plan.readTarget &&
+        learnedWords.length >= plan.newWordTarget &&
         reviewedWords.length >= plan.wordTarget
     };
   }

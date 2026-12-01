@@ -175,7 +175,8 @@
         <div class="bar"><i id="barRead" style="width:0%"></i></div>
       </div>
       <div class="goal-row">
-        <div class="goal-meta"><span>新学</span><b><span id="goalLearned">0</span> 词</b></div>
+        <div class="goal-meta"><span>新学</span><b><span id="goalLearned">0</span>/<span id="goalLearnedTarget">10</span> 词</b></div>
+        <div class="bar"><i id="barLearned" class="learned" style="width:0%"></i></div>
       </div>
       <div class="goal-row">
         <div class="goal-meta"><span>复习</span><b><span id="goalWords">0</span>/<span id="goalWordsTarget">12</span> 词</b></div>
@@ -725,6 +726,10 @@
           <input type="number" id="setReadTarget" min="1" max="10" value="1">
         </div>
         <div class="set-row">
+          <label>每日新学词量</label>
+          <input type="number" id="setNewWordTarget" min="1" max="200" value="10">
+        </div>
+        <div class="set-row">
           <label>每日复习词量</label>
           <input type="number" id="setWordTarget" min="5" max="200" value="12">
         </div>
@@ -1212,12 +1217,12 @@
 </div>
 <!-- 轻提示 -->
 <div class="toast" id="toast" hidden></div>
-<div class="chart-hover-tip" id="chartHoverTip" hidden></div>
+<div class="chart-hover-tip" id="chartHoverTip" role="tooltip" hidden></div>
 
 <script src="data/articles.js"></script>
 <script src="data/verified-knowledge-corrections.js"></script>
 <script src="src/learning-events.js"></script>
 <script src="src/task-center.js"></script>
-<script src="src/app.js?v=20261201-content-merge-export-v63"></script>
+<script src="src/app.js?v=20261201-new-words-tooltip-v64"></script>
 </body>
 </html>

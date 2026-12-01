@@ -19,6 +19,7 @@ state.studyPlans['2026-11-24'] = Learning.normalizePlan({
     { articleId: 'article-b', mode: 'review' }
   ],
   readTarget: 1,
+  newWordTarget: 2,
   wordTarget: 2,
   note: 'Plan fixture'
 });
@@ -57,6 +58,7 @@ state.studyPlans['2026-11-18'] = Learning.normalizePlan({
   date: '2026-11-18',
   items: [{ articleId: 'article-b', mode: 'read' }],
   readTarget: 1,
+  newWordTarget: 1,
   wordTarget: 1,
   note: 'Completed day fixture'
 });
@@ -95,8 +97,21 @@ assert.equal(summary.plan.items.length, 2, 'duplicate plan items must be removed
 assert.equal(summary.planItems[0].completed, true);
 assert.equal(summary.planItems[1].completed, false);
 assert.equal(summary.targets.readCompleted, true);
+assert.equal(summary.plan.newWordTarget, 2);
+assert.equal(summary.targets.newWordsCompleted, false);
 assert.equal(summary.targets.wordsCompleted, false);
+assert.equal(Learning.summaryForDay(state, '2026-11-18').targets.newWordsCompleted, true);
+assert.equal(Learning.summaryForDay(state, '2026-11-18').completed, true);
 assert.deepEqual(Learning.todayWords(state, '2026-11-24').map(item => item.word), ['surge']);
+
+const migratedPlan = Learning.normalizePlan({
+  date: '2026-11-20',
+  readTarget: 1,
+  wordTarget: 2
+});
+assert.equal(migratedPlan.newWordTarget, 0, 'existing plans gain no retroactive new-word requirement');
+state.studyPlans[migratedPlan.date] = migratedPlan;
+assert.equal(Learning.summaryForDay(state, migratedPlan.date).hasPlan, true);
 
 const heatmap = Learning.heatmap(state, '2026-11-24', 4);
 assert.equal(heatmap.length, 28);
