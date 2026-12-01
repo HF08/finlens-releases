@@ -119,6 +119,15 @@ try {
   assert.equal(await page.locator('#learningActiveRateChart svg').count(), 1);
   assert.equal(await page.locator('#learningActiveRateChart .active-rate-point').count(), 30);
   assert.ok(await page.locator('#learningActiveRateChart .active-rate-target').count() >= 1);
+  await page.locator('#learningActivityBars .activity-bar').last().hover();
+  await page.locator('#chartHoverTip').waitFor({ state: 'visible' });
+  const barTip = await page.locator('#chartHoverTip').innerText();
+  assert.match(barTip, /文章精读|文章复习|新学单词|复习单词/);
+  assert.match(barTip, /学习日/);
+  await page.locator('#learningActiveRateChart .active-rate-point').last().hover();
+  const pointTip = await page.locator('#chartHoverTip').innerText();
+  assert.match(pointTip, /7 日窗口/);
+  assert.match(pointTip, /文章 \d+ · 单词 \d+/);
   await page.locator('#learningActivityBand').scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'tests/shots/feedback-final/learning-analytics-v57.png' });
   await page.locator('#learningActiveRateBand').scrollIntoViewIfNeeded();

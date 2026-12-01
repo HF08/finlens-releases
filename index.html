@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>FinLens · 财经外刊学习工作台</title>
 <link rel="icon" type="image/png" href="src/assets/finlens-icon.png">
-<link rel="stylesheet" href="src/styles.css?v=20261201-dashboard-storage-v62">
+<link rel="stylesheet" href="src/styles.css?v=20261201-content-merge-export-v63">
 </head>
 <body>
 
@@ -579,6 +579,15 @@
               <div class="content-fix-card suggested" id="contentFixSuggested"></div>
             </section>
           </div>
+          <section class="content-merge-section">
+            <h4>合并稿</h4>
+            <p class="hint">勾选采用建议或手动编辑；未勾选的字段保留当前内容。</p>
+            <div class="content-merge-fields" id="contentFixMergeFields"></div>
+          </section>
+          <section class="content-fix-evidence-section">
+            <h4>检索与核验依据</h4>
+            <div class="content-fix-evidence" id="contentFixEvidence"></div>
+          </section>
           <div class="inline-actions content-fix-actions">
             <button class="mini-btn" id="btnCancelContentFix" type="button">保留当前内容</button>
             <button class="mini-btn primary" id="btnApplyContentFix" type="button">应用建议内容</button>
@@ -610,6 +619,15 @@
                 <button class="mini-btn" id="btnClearExportSelection" type="button">清空</button>
               </div>
             </div>
+            <div class="export-list-toolbar">
+              <input class="search" id="exportArticleSearch" placeholder="搜索文章标题、来源或主题">
+              <select class="sel" id="exportArticleSort" aria-label="产出文章排序">
+                <option value="date-desc">日期 · 最新优先</option>
+                <option value="date-asc">日期 · 最早优先</option>
+                <option value="title-asc">标题 · A → Z</option>
+                <option value="source-asc">来源 · A → Z</option>
+              </select>
+            </div>
             <div class="export-list" id="exportList"></div>
           </section>
 
@@ -637,6 +655,7 @@
               <label class="chk big"><input type="checkbox" id="expVocab" checked><span>本篇词汇</span></label>
               <label class="chk big"><input type="checkbox" id="expKnow" checked><span>知识卡</span></label>
               <label class="chk big"><input type="checkbox" id="expAnalysis" checked><span>精读解析选段</span></label>
+              <label class="chk big"><input type="checkbox" id="expMindMap" checked><span>文章思维导图</span></label>
               <label class="chk big"><input type="checkbox" id="expNotes"><span>我的标注与笔记</span></label>
             </div>
             <h3 class="export-analysis-heading">精读解析选段</h3>
@@ -1193,11 +1212,12 @@
 </div>
 <!-- 轻提示 -->
 <div class="toast" id="toast" hidden></div>
+<div class="chart-hover-tip" id="chartHoverTip" hidden></div>
 
 <script src="data/articles.js"></script>
 <script src="data/verified-knowledge-corrections.js"></script>
 <script src="src/learning-events.js"></script>
 <script src="src/task-center.js"></script>
-<script src="src/app.js?v=20261201-dashboard-storage-v62"></script>
+<script src="src/app.js?v=20261201-content-merge-export-v63"></script>
 </body>
 </html>

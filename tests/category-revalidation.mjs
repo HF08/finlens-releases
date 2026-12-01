@@ -680,7 +680,7 @@ await page.locator('[data-review-content-fix]').waitFor({ state: 'visible' });
 check('Mismatched content is not selected automatically and offers a review window',
   await page.locator('[data-revalidation-pick]:checked').count() === 0 &&
   (await page.locator('#revalidationPreview').innerText()).includes('不会自动改写正文') &&
-  (await page.locator('#revalidationPreview').innerText()).includes('查看建议正文与案例'));
+  (await page.locator('#revalidationPreview').innerText()).includes('对比并合并'));
 await page.locator('[data-review-content-fix]').click();
 check('Suggested card content opens in a separate confirmation window',
   await page.locator('#contentFixModal').isVisible() &&
@@ -719,6 +719,115 @@ check('Confirmed content fix updates the card and is persisted separately from c
   !fixedContent.override?.category,
   JSON.stringify(fixedContent));
 await page.unroute('**/api/revalidate-category');
+await page.route('**/api/revalidate-category', route => route.fulfill({
+  status: 200,
+  contentType: 'application/json',
+  body: JSON.stringify({
+    ok: true,
+    coverage: [{ key: 'sec', title: 'SEC', scope: '证券监管与披露', url: 'https://www.sec.gov/' }],
+    results: [{
+      articleId: fixture.articleId,
+      articleTitle: fixture.articleTitle,
+      cardId: fixture.cardId,
+      term: fixture.term,
+      originalContent: {
+        one: '保留原分类的一句话。',
+        body: '保留原分类的正文，但可以继续完善。',
+        cases: '保留原分类的案例。'
+      },
+      current: { category: 'background', categories: ['background'], cardType: 'concept' },
+      suggested: { category: 'background', categories: ['background'], cardType: 'concept' },
+      categoryReason: '分类保持背景层不变。',
+      categoryConfidence: 0.64,
+      changed: false,
+      recommendation: 'keep',
+      evidence: {
+        main: [{ source: 'body', text: '正文说明制度背景及其经济影响。' }],
+        cross: [],
+        negative: [],
+        sufficient: true,
+        independentSufficient: false,
+        mainReason: '分类依据保持背景层。',
+        crossReason: '没有提出交叉分类。',
+        negativeReason: '',
+        recommendation: 'keep'
+      },
+      contentWarnings: [],
+      contentFix: {
+        one: '建议补充后的一句话。',
+        body: '建议补充后的完整正文。',
+        cases: '建议补充后的案例。',
+        source: 'verified-draft'
+      },
+      sources: [{
+        key: 'sec',
+        title: 'SEC 官方说明',
+        url: 'https://www.sec.gov/',
+        sourceType: 'registry'
+      }],
+      online: 'registry',
+      verifiedSources: 0
+    }]
+  })
+}));
+await page.locator('#btnRunCategoryRevalidation').click();
+await page.locator('[data-content-fix-pick]').waitFor({ state: 'visible' });
+check('Content improvement can be selected even when category stays unchanged',
+  await page.locator('[data-content-fix-pick]').isEnabled() &&
+  await page.locator('[data-revalidation-pick]').isDisabled(),
+  JSON.stringify(await page.evaluate(() => ({
+    content: document.querySelector('[data-content-fix-pick]')?.disabled,
+    category: document.querySelector('[data-revalidation-pick]')?.disabled
+  }))));
+await page.locator('[data-review-content-fix]').click();
+await page.locator('#contentFixModal').waitFor({ state: 'visible' });
+const mergeWindow = await page.evaluate(() => ({
+  evidence: document.querySelector('#contentFixEvidence')?.textContent || '',
+  fields: [...document.querySelectorAll('[data-content-merge-input]')].map(input => input.dataset.contentMergeInput),
+  body: document.querySelector('[data-content-merge-input="body"]')?.value || ''
+}));
+check('Content comparison includes retrieved evidence and editable field merges',
+  mergeWindow.evidence.includes('SEC 官方说明') &&
+  mergeWindow.evidence.includes('正文说明制度背景') &&
+  JSON.stringify(mergeWindow.fields) === JSON.stringify(['one', 'body', 'cases']) &&
+  mergeWindow.body.includes('建议补充后的完整正文'),
+  JSON.stringify(mergeWindow));
+await page.fill('[data-content-merge-input="body"]', '人工辨析后的合并正文。');
+await page.uncheck('[data-content-merge-select="cases"]');
+await page.locator('#btnApplyContentFix').click();
+const mergedContent = await page.evaluate(({ articleId, cardId }) => {
+  const card = ARTICLES.find(article => article.id === articleId)?.knowledge.find(item => item.id === cardId);
+  return {
+    body: card?.body,
+    cases: card?.cases,
+    override: S.knowledgeOverrides?.[articleId]?.[cardId] || null
+  };
+}, fixture);
+check('Manual field merge keeps or replaces content according to user choices',
+  mergedContent.body === '人工辨析后的合并正文。' &&
+  mergedContent.cases === '保留原分类的案例。' &&
+  mergedContent.override?.contentFixSource === 'verified-draft',
+  JSON.stringify(mergedContent));
+let detailRequest = null;
+await page.route('**/api/knowledge', async route => {
+  detailRequest = route.request().postDataJSON();
+  await route.fulfill({
+    status: 500,
+    contentType: 'application/json',
+    body: JSON.stringify({ ok: false, error: 'detail request captured' })
+  });
+});
+await page.locator('#categoryRevalidationModal .modal-head [data-close]').click();
+await page.evaluate(id => openKnowledgeDetail(id), fixture.cardId);
+await page.locator('#btnGenerateKnowledgeDetail').click();
+await page.waitForFunction(() => Boolean(document.querySelector('#knowledgeAskStatus')?.textContent));
+check('Knowledge detail generation uses the manually merged content',
+  detailRequest?.knowledge?.body === '人工辨析后的合并正文。' &&
+  detailRequest?.knowledge?.cases === '保留原分类的案例。',
+  JSON.stringify(detailRequest?.knowledge || null));
+await page.unroute('**/api/knowledge');
+await page.locator('#btnKnowledgeBack').click();
+await page.unroute('**/api/revalidate-category');
 let delayedRevalidationRoute = null;
 let observeDelayedRevalidation;
 const delayedRevalidationObserved = new Promise(resolve => { observeDelayedRevalidation = resolve; });
@@ -726,6 +835,7 @@ await page.route('**/api/revalidate-category', route => {
   delayedRevalidationRoute = route;
   observeDelayedRevalidation();
 });
+await page.locator('#btnRevalidateKnowledgeCategories').click();
 await page.locator('#btnRunCategoryRevalidation').click();
 await delayedRevalidationObserved;
 await page.locator('#categoryRevalidationModal .modal-head [data-close]').click();
