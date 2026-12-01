@@ -3481,11 +3481,19 @@ function resolveReviewSessionEntries(keys) {
   return (Array.isArray(keys) ? keys : []).map(key => active.get(key)).filter(Boolean);
 }
 
+function sameReviewKeySet(left, right) {
+  const leftKeys = [...new Set(Array.isArray(left) ? left : [])].sort();
+  const rightKeys = [...new Set(Array.isArray(right) ? right : [])].sort();
+  return leftKeys.length === rightKeys.length &&
+    leftKeys.every((key, index) => key === rightKeys[index]);
+}
+
 function saveReviewSession(mode) {
   const { queue, pos, key } = reviewSessionRuntime(mode);
   if (!key || !queue.length) return;
   S.reviewSessions[key] = {
     keys: queue.map(entry => entry.key),
+    deckKeys: deckList().map(entry => entry.key),
     pos: Math.max(0, Math.min(queue.length, Number(pos) || 0)),
     completed: pos >= queue.length,
     updatedAt: Date.now()
@@ -3501,6 +3509,11 @@ function ensureReviewSession(mode) {
   let stored = S.reviewSessions?.[key];
   let queue = null;
   let pos = 0;
+  if (stored?.completed &&
+      !sameReviewKeySet(stored.deckKeys, deckList().map(entry => entry.key))) {
+    delete S.reviewSessions[key];
+    stored = null;
+  }
   if (stored && Array.isArray(stored.keys)) {
     queue = resolveReviewSessionEntries(stored.keys);
     if (stored.keys.length && !queue.length) {
