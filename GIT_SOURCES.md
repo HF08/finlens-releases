@@ -8,7 +8,7 @@
 
 | 项目 | 可见性 | 使用方式 |
 | --- | --- | --- |
-| [HF08/finlens](https://github.com/HF08/finlens) | 私有 | FinLens 私有主项目。公开仓库以私有远端提交 `fa7460a`（本地提交 `b6c6363`）为同步基线，移除四六级功能、词表和入口后发布。 |
+| [HF08/finlens](https://github.com/HF08/finlens) | 私有 | FinLens 私有主项目。公开仓库以私有远端提交 `00a454d`（本地功能提交 `b6c6363`）为同步基线，移除四六级功能、词表和入口后发布。 |
 | [HF08/finlens-releases](https://github.com/HF08/finlens-releases) | 公开 | 当前公开源码与 Windows 发布资产仓库。 |
 
 ## 拉取或派生使用
