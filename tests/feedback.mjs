@@ -210,6 +210,7 @@ ok('Built-in corpus is finance-focused', (await page.locator('.acard-title').all
 ok('Reader defaults to original-text mode', await page.locator('body').getAttribute('data-mode') === 'original');
 ok('Original mode is the first mode option', await page.locator('#modeSeg button').first().getAttribute('data-mode') === 'original');
 ok('Translation is initially closed', !(await page.locator('.para-zh').first().isVisible()));
+if (!(await page.locator('#displayTools').evaluate(el => el.open))) await page.locator('#displayTools summary').click();
 await page.locator('#zhSeg button[data-zh="on"]').click();
 ok('User can open translation from original mode', await page.locator('.para-zh').first().isVisible());
 
@@ -323,6 +324,7 @@ ok('Legacy browser-stored API keys migrate to server credentials and are deleted
   }));
 await page.locator('[data-open-engine]').first().click();
 await page.locator('#engineModal').waitFor({ state: 'visible' });
+await page.locator('#engineAdvancedConfig summary').click();
 await page.fill('#setBaseUrl', MOCK + '/v1');
 await page.fill('#setApiKey', 'feedback-test-key');
 await page.locator('#setApiKey').press('Tab');
@@ -458,6 +460,7 @@ ok('Annotation uses a server-managed CC Switch credential without a browser key'
   providerAnnotation.error || '');
 await page.locator('#engineModal [data-close]').last().click();
 
+if (!(await page.locator('#displayTools').evaluate(el => el.open))) await page.locator('#displayTools summary').click();
 if (!(await page.locator('#tglVocab').getAttribute('class')).includes('on')) await page.locator('#tglVocab').click();
 const dictionaryButtons = page.locator('.para .w');
 if (await dictionaryButtons.count()) await dictionaryButtons.first().click();
@@ -523,6 +526,7 @@ await page.evaluate(() => {
   localStorage.setItem('finlens.v1', JSON.stringify(state));
 });
 await page.reload({ waitUntil: 'networkidle' });
+if (!(await page.locator('#displayTools').evaluate(el => el.open))) await page.locator('#displayTools summary').click();
 const ttsButton = page.locator('#btnTts');
 ok('Reader exposes usable speech playback controls', await ttsButton.count() === 1 && await page.locator('#ttsAudio').count() === 1);
 if (await ttsButton.count()) await ttsButton.click();

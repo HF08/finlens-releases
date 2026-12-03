@@ -176,6 +176,7 @@ const extracted = await page.evaluate(async data => {
   return response.json();
 }, generatedBytes.toString('base64'));
 const extractedText = (extracted.paragraphs || []).join('\n');
+const compactExtractedText = extractedText.replace(/\s+/g, '');
 check('Generated handout contains selected intensive analysis',
   extracted.ok &&
   extractedText.includes('精读解析选段') &&
@@ -193,10 +194,10 @@ check('Generated handout keeps knowledge cards without authority sources',
   extractedText.includes('知识卡'));
 check('Generated handout includes cached mind map nodes',
   extracted.ok &&
-  extractedText.includes('文章思维导图') &&
-  extractedText.includes('Handout thesis node') &&
-  extractedText.includes('Handout evidence node'),
-  extractedText.includes('文章思维导图'));
+  extractedText.includes('论证图') &&
+  compactExtractedText.includes('Handoutthesisnode') &&
+  compactExtractedText.includes('Handoutevidencenode'),
+  extractedText.includes('论证图'));
 
 const markdownDownloadPromise = page.waitForEvent('download', { timeout: 15000 });
 await page.locator('#btnExportMd').click();
@@ -211,11 +212,13 @@ check('Markdown handout includes learning focus and cached mind map',
   markdownText.includes('Handout evidence node'),
   markdownText.slice(0, 260));
 
+await page.locator('#exportTabs [data-export-tab="archive"]').click();
 await page.locator('.export-archive-item').first().waitFor({ state: 'visible' });
 check('Successful PDF export is recorded in the archive',
   (await page.locator('.export-archive-item').allInnerTexts()).some(text => text.includes('PDF')));
 await page.reload({ waitUntil: 'networkidle' });
 await page.locator('.nav-item[data-view="export"]').click();
+await page.locator('#exportTabs [data-export-tab="archive"]').click();
 check('Export archive survives reload',
   (await page.locator('.export-archive-item').count()) >= 1);
 

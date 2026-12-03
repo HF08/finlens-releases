@@ -2257,6 +2257,7 @@ try {
     failedConnectionTest.body.error.includes('无法连接模型接口'),
     `${failedConnectionTest.status}: ${failedConnectionTest.body.error}`);
   await page.locator('[data-open-engine]').first().click();
+  await page.locator('#engineAdvancedConfig summary').click();
   await page.locator('#btnTestModel').click();
   await page.waitForFunction(
     () => document.querySelector('#modelStatus')?.textContent.includes('连接成功'),
@@ -2713,6 +2714,7 @@ try {
     await page.waitForTimeout(220);
     await page.screenshot({ path: path.join(OUT, 'feedback-v2-vocab-manager.png') });
     await page.check('#vocabWordList input[data-vocab-id="fb-b:liquidity"]');
+    page.once('dialog', dialog => dialog.accept());
     await page.locator('#btnClearSelectedVocab').click();
     const afterSelectiveClear = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('finlens.v1') || '{}').words || {}));
     check('Selectively clearing a reviewed word removes all duplicate aliases and keeps unreviewed words',
@@ -2852,7 +2854,13 @@ try {
     await page.locator('#btnReannotate').count() === 0);
   await page.locator('[data-open-learning]').first().click();
   await page.selectOption('#setVocabFocus', 'ielts');
-  await page.locator('#settingsModal .modal-head [data-close]').click();
+  await page.locator('#btnPreviewVocabFocusSettings').click();
+  await page.locator('#vocabManageModal').waitFor({ state: 'visible' });
+  await page.locator('#btnPreviewVocabFocus').click();
+  await page.locator('#btnApplyVocabFocus').waitFor({ state: 'visible', timeout: 15000 });
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#btnApplyVocabFocus').click();
+  await page.locator('#vocabManageModal .modal-head [data-close]').click();
   await page.waitForFunction(
     () => {
       const state = JSON.parse(localStorage.getItem('finlens.v1') || '{}');
@@ -2937,7 +2945,13 @@ try {
   await page.locator(`.acard[data-a="${builtinInfo.id}"]`).click();
   await page.locator('[data-open-learning]').first().click();
   await page.selectOption('#setVocabFocus', 'toefl');
-  await page.locator('#settingsModal .modal-head [data-close]').click();
+  await page.locator('#btnPreviewVocabFocusSettings').click();
+  await page.locator('#vocabManageModal').waitFor({ state: 'visible' });
+  await page.locator('#btnPreviewVocabFocus').click();
+  await page.locator('#btnApplyVocabFocus').waitFor({ state: 'visible', timeout: 15000 });
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#btnApplyVocabFocus').click();
+  await page.locator('#vocabManageModal .modal-head [data-close]').click();
   await page.waitForFunction(
     id => {
       const state = JSON.parse(localStorage.getItem('finlens.v1') || '{}');
@@ -2994,9 +3008,11 @@ try {
   }));
   await page.locator('[data-open-learning]').first().click();
   await page.selectOption('#setVocabFocus', 'finance');
-  await page.locator('#settingsModal .modal-head [data-close]').click();
+  await page.locator('#btnPreviewVocabFocusSettings').click();
+  await page.locator('#vocabManageModal').waitFor({ state: 'visible' });
+  await page.locator('#btnPreviewVocabFocus').click();
   await page.waitForFunction(
-    () => document.querySelector('#vocabFocusStatus')?.textContent.includes('模拟词汇更新失败'),
+    () => document.querySelector('#vocabFocusManageStatus')?.textContent.includes('模拟词汇更新失败'),
     null,
     { timeout: 5000 }
   );
@@ -3072,6 +3088,7 @@ try {
     failureAdvice.upstream.title.includes('模型服务'));
   await retryPage.locator('#btnTestImportModel').click();
   await retryPage.locator('#engineModal').waitFor({ state: 'visible' });
+  await retryPage.locator('#engineAdvancedConfig summary').click();
   await retryPage.fill('#setApiKey', 'feedback-v2-key');
   await retryPage.locator('#setApiKey').press('Tab');
   await retryPage.locator('#engineModal .modal-head [data-close]').click();
@@ -3102,7 +3119,13 @@ try {
     retriedArticle?.vocab?.length > 0 && retriedArticle?.knowledge?.length > 0);
   await retryPage.locator('[data-open-learning]').first().click();
   await retryPage.selectOption('#setVocabFocus', 'ielts');
-  await retryPage.locator('#settingsModal .modal-head [data-close]').click();
+  await retryPage.locator('#btnPreviewVocabFocusSettings').click();
+  await retryPage.locator('#vocabManageModal').waitFor({ state: 'visible' });
+  await retryPage.locator('#btnPreviewVocabFocus').click();
+  await retryPage.locator('#btnApplyVocabFocus').waitFor({ state: 'visible', timeout: 15000 });
+  retryPage.once('dialog', dialog => dialog.accept());
+  await retryPage.locator('#btnApplyVocabFocus').click();
+  await retryPage.locator('#vocabManageModal .modal-head [data-close]').click();
   await retryPage.waitForFunction(id => {
     const state = JSON.parse(localStorage.getItem('finlens.v1') || '{}');
     return state.vocabOverrides?.[id]?.vocab?.length > 0 &&

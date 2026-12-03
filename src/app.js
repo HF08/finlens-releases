@@ -76,7 +76,12 @@ const EXPORT_OPTION_DEFAULTS = {
   notes: false,
   focus: 'article'
 };
-const VOCAB_FOCUS_VALUES = new Set(['balanced', 'ielts', 'toefl', 'finance']);
+const VOCAB_FOCUS_VALUES = new Set([
+  'balanced',
+  'ielts',
+  'toefl',
+  'finance'
+]);
 
 /* ---------------- 状态 ---------------- */
 const DEFAULT_SETTINGS = {
@@ -123,6 +128,7 @@ let persistenceErrorNotified = false;
 let cur = null;             // 当前文章对象
 let curIdx = [];            // 当前文章词汇索引
 let sideTab = 'vocab';
+let mobileSideOpen = false;
 let cardQueue = [];
 let cardPos = 0;
 let cardRevealed = false;
@@ -157,6 +163,11 @@ let vocabFocusPreviewState = null;
 let vocabFocusPreviewController = null;
 let vocabFocusPreviewRequestId = 0;
 let bottomReached = false;
+let readProgressFrame = 0;
+let modalObserver = null;
+const modalFocusState = new WeakMap();
+const modalStack = [];
+let modalBackgroundInert = [];
 let lastImportAttempt = null;
 let lastImportFailure = null;
 let pendingTextSelection = null;
@@ -748,6 +759,7 @@ function loadState(rawOverride = undefined) {
     knowledgeOverrides: {},
     knowledgeRevalidationBackups: [],
     knowledgeContentFixBackups: [],
+    lastCategoryRevalidation: null,
     exportPicks: { initialized: false, articleIds: [], options: { ...EXPORT_OPTION_DEFAULTS }, analysis: {} },
     exportArchive: [],
     settings: { ...DEFAULT_SETTINGS },
@@ -1158,6 +1170,7 @@ async function boot() {
   const persistedRaw = await loadPersistedStateRaw();
   const didRestoreLegacyBackup = await restoreLegacyBackupIfNeeded(persistedRaw);
   S = loadState(didRestoreLegacyBackup ? undefined : persistedRaw);
+  lastCategoryRevalidationSession = hydrateCategoryRevalidationSession(S.lastCategoryRevalidation);
   const recoveredArticleCount = await recoverMissingCustomArticles();
   const interruptedTaskCount = recoverInterruptedTasks();
   builtInArticles = ARTICLES.map(sanitizeArticleFields);
@@ -1183,6 +1196,7 @@ async function boot() {
   wireArticleVocabImport();
   wireTaskCenter();
   wireMindMap();
+  wireModalAccessibility();
   wireKeyboard();
 
   renderStats();
@@ -1542,8 +1556,19 @@ function wireReader() {
     openArticle(pool[Math.floor(Math.random() * pool.length)].id);
   });
   $('#btnSideToggle').addEventListener('click', () => {
-    S.settings.sideOpen = S.settings.sideOpen === false;
-    save();
+    if (isMobileSideMode()) {
+      setMobileSideOpen(!mobileSideOpen);
+    } else {
+      S.settings.sideOpen = S.settings.sideOpen === false;
+      save();
+      syncSidePane();
+    }
+  });
+  $('#sideScrim').addEventListener('click', () => setMobileSideOpen(false));
+  $('#btnSideClose').addEventListener('click', () => setMobileSideOpen(false));
+  const mobileSideMedia = window.matchMedia('(max-width: 1080px)');
+  mobileSideMedia.addEventListener('change', () => {
+    if (!mobileSideMedia.matches) mobileSideOpen = false;
     syncSidePane();
   });
   const toggleArticleManage = (force) => {
@@ -1588,6 +1613,15 @@ function wireReader() {
   $('#ttsAudio').addEventListener('ended', () => $('#btnTts').classList.remove('is-playing'));
   $('#fontPlus').addEventListener('click', () => setFont(1));
   $('#fontMinus').addEventListener('click', () => setFont(-1));
+  document.addEventListener('click', (event) => {
+    const tools = $('#displayTools');
+    if (tools?.open && !tools.contains(event.target)) tools.open = false;
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    const tools = $('#displayTools');
+    if (tools?.open) tools.open = false;
+  });
 
   // 右栏 tab
   $('#sideTabs').addEventListener('click', (e) => {
@@ -1601,6 +1635,11 @@ function wireReader() {
   $('#docScroll').addEventListener('scroll', () => {
     const el = $('#docScroll');
     hideSelectionAction();
+    if (readProgressFrame) cancelAnimationFrame(readProgressFrame);
+    readProgressFrame = requestAnimationFrame(() => {
+      readProgressFrame = 0;
+      syncReadControls();
+    });
     if (!cur) return;
     const articleId = cur.id;
     if (progressTimer) clearTimeout(progressTimer);
@@ -1676,16 +1715,56 @@ function syncToolbar() {
   $$('#cardModeSeg button').forEach(b => b.classList.toggle('on', b.dataset.cmode === S.settings.cmode));
 }
 
+function isMobileSideMode() {
+  return window.matchMedia('(max-width: 1080px)').matches;
+}
+
+function setMobileSideOpen(open, restoreFocus = true) {
+  mobileSideOpen = Boolean(open);
+  syncSidePane();
+  const button = $('#btnSideToggle');
+  if (mobileSideOpen) {
+    requestAnimationFrame(() => {
+      const target = $('#sideTabs button.on') || $('#sideTabs button') || $('#sidePane');
+      target?.focus({ preventScroll: true });
+    });
+  } else if (restoreFocus) {
+    requestAnimationFrame(() => button?.focus({ preventScroll: true }));
+  }
+}
+
 function syncSidePane() {
-  const open = S.settings.sideOpen !== false;
-  $('.reader-grid').classList.toggle('side-collapsed', !open);
+  const mobile = isMobileSideMode();
+  const open = mobile ? mobileSideOpen : S.settings.sideOpen !== false;
+  const grid = $('.reader-grid');
+  const pane = $('#sidePane');
+  const scrim = $('#sideScrim');
+  grid.classList.toggle('side-collapsed', !mobile && !open);
+  document.body.classList.toggle('mobile-side-open', mobile && open);
+  if (pane) {
+    pane.inert = mobile && !open;
+    if (mobile) {
+      pane.setAttribute('role', 'dialog');
+      pane.setAttribute('aria-modal', 'true');
+      pane.setAttribute('aria-hidden', open ? 'false' : 'true');
+    } else {
+      pane.removeAttribute('role');
+      pane.removeAttribute('aria-modal');
+      pane.removeAttribute('aria-hidden');
+    }
+  }
+  if (scrim) scrim.hidden = !(mobile && open);
   const button = $('#btnSideToggle');
   if (button) {
     button.classList.toggle('on', open);
     button.innerHTML = icon('panel-right');
-    button.title = open ? '收起侧栏' : '展开侧栏';
-    button.setAttribute('aria-label', open ? '收起侧栏' : '展开侧栏');
+    const label = mobile
+      ? (open ? '关闭阅读辅助栏' : '打开阅读辅助栏')
+      : (open ? '收起侧栏' : '展开侧栏');
+    button.title = label;
+    button.setAttribute('aria-label', label);
     button.setAttribute('aria-pressed', open ? 'true' : 'false');
+    button.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
 }
 
@@ -1965,10 +2044,27 @@ function syncReadControls() {
   const review = $('#btnReviewArticle');
   if (!done || !review) return;
   const read = !!cur && isRead(cur.id);
+  const progress = read ? 100 : currentReadingProgress();
   done.disabled = !cur || (!read && !bottomReached);
-  done.innerHTML = `${icon(read ? 'rotate' : 'check')}<span>${read ? '取消已学习' : bottomReached ? '标记已学习' : '读完可标记'}</span>`;
+  const label = read
+    ? '取消已学习'
+    : bottomReached
+      ? '标记已学习'
+      : progress > 0
+        ? `已读 ${progress}% · 读完可标记`
+        : '读完可标记';
+  done.innerHTML = `${icon(read ? 'rotate' : 'check')}<span>${label}</span>`;
+  done.setAttribute('aria-label', label);
   done.classList.toggle('on', read);
   review.hidden = !read;
+}
+
+function currentReadingProgress() {
+  const el = $('#docScroll');
+  if (!el) return 0;
+  return Math.min(99, Math.max(0, Math.round(
+    el.scrollTop / Math.max(1, el.scrollHeight - el.clientHeight) * 100
+  )));
 }
 
 function reviewArticle() {
@@ -3687,13 +3783,18 @@ function ensureReviewSession(mode) {
   const runtime = reviewSessionRuntime(mode);
   if (runtime.key === key) return { queue: runtime.queue, pos: runtime.pos };
 
+  const currentDeckKeys = deckList().map(entry => entry.key);
   let stored = S.reviewSessions?.[key];
   let queue = null;
   let pos = 0;
-  if (stored?.completed &&
-      !sameReviewKeySet(stored.deckKeys, deckList().map(entry => entry.key))) {
-    delete S.reviewSessions[key];
-    stored = null;
+  if (stored && Array.isArray(stored.keys)) {
+    const queuedKeys = new Set(stored.keys);
+    const hasAddedDeckEntry = currentDeckKeys.some(deckKey => !queuedKeys.has(deckKey));
+    if (hasAddedDeckEntry ||
+        (stored.completed && !sameReviewKeySet(stored.deckKeys, currentDeckKeys))) {
+      delete S.reviewSessions[key];
+      stored = null;
+    }
   }
   if (stored && Array.isArray(stored.keys)) {
     queue = resolveReviewSessionEntries(stored.keys);
@@ -3808,6 +3909,58 @@ function resetModeRuntime(mode = S.settings.cmode) {
   }
 }
 
+function focusCardControl(selector = '.flashcard') {
+  requestAnimationFrame(() => {
+    const target = $(`#cardsStage ${selector}`);
+    if (target) target.focus({ preventScroll: true });
+  });
+}
+
+function flipCurrentCard() {
+  if (cardRevealed) return false;
+  cardRevealed = true;
+  renderCards({ preserveQueue: true, focusCard: true });
+  return true;
+}
+
+function rateCurrentCard(score) {
+  const id = cardQueue[cardPos] && cardQueue[cardPos].id;
+  if (!id || ![0, 1, 2].includes(score)) return false;
+  rateWord(id, score);
+  cardPos += 1;
+  cardRevealed = false;
+  saveReviewSession('flip');
+  renderCards({ preserveQueue: true, focusCard: true });
+  return true;
+}
+
+function handleFlashcardKeydown(event) {
+  if (event.defaultPrevented || event.repeat) return;
+  if (event.ctrlKey || event.altKey || event.metaKey) return;
+  if (activeView !== 'cards' || S.settings.cmode !== 'flip' || hasOpenModal()) return;
+  if (isEditableShortcutTarget(event.target)) return;
+  const card = event.target.closest?.('.flashcard');
+  if (!card || event.target.closest('button, a')) return;
+
+  if (!cardRevealed) {
+    if (event.key !== 'Enter' && event.key !== ' ' && event.code !== 'Space') return;
+    event.preventDefault();
+    event.stopPropagation();
+    flipCurrentCard();
+    return;
+  }
+
+  const score = {
+    ArrowLeft: 0,
+    ArrowDown: 1,
+    ArrowRight: 2
+  }[event.key];
+  if (score === undefined) return;
+  event.preventDefault();
+  event.stopPropagation();
+  rateCurrentCard(score);
+}
+
 function wireCards() {
   $('#deckSeg').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
@@ -3895,18 +4048,12 @@ function wireCards() {
     }
     const card = e.target.closest('.flashcard');
     if (card && card.dataset.phase === 'front') {
-      cardRevealed = true;
-      renderCards({ preserveQueue: true });
+      flipCurrentCard();
       return;
     }
     const rate = e.target.closest('.rate');
     if (rate) {
-      const id = cardQueue[cardPos] && cardQueue[cardPos].id;
-      if (id) rateWord(id, +rate.dataset.score);
-      cardPos++;
-      cardRevealed = false;
-      saveReviewSession('flip');
-      renderCards({ preserveQueue: true });
+      rateCurrentCard(+rate.dataset.score);
       return;
     }
     const qopt = e.target.closest('.quiz-opt');
@@ -3941,6 +4088,7 @@ function wireCards() {
       renderCards();
     }
   });
+  $('#cardsStage').addEventListener('keydown', handleFlashcardKeydown);
 }
 
 function isReviewedWord(id) {
@@ -4158,6 +4306,11 @@ function applyVocabFocusPreview() {
   resetCardRuntime();
   save();
   clearVocabFocusPreview(`已应用“${preview.focusLabel}”；词汇与精读解析已同步更新，未变化词汇的学习进度已保留。`);
+  const focusStatus = $('#vocabFocusStatus');
+  if (focusStatus) {
+    focusStatus.dataset.state = 'applied';
+    focusStatus.textContent = `已应用“${preview.focusLabel}”；词汇与精读解析已更新，译文、知识卡与标注未改动。`;
+  }
   renderVocabManageArticles();
   renderVocabManageWords();
   renderDoc();
@@ -4234,6 +4387,7 @@ function addSelectedArticleVocab() {
 function clearSelectedVocab() {
   const ids = $$('#vocabWordList input[data-vocab-id]:checked').map(input => input.dataset.vocabId);
   if (!ids.length) return toast('请先选择词汇');
+  if (!confirm(`确定清除所选的 ${ids.length} 个词及其复习记录吗？`)) return;
   const relatedIds = new Set(ids.flatMap(id => relatedWordIds(id)));
   relatedIds.forEach(id => { delete S.words[id]; });
   save();
@@ -4307,6 +4461,7 @@ function renderCards(options = {}) {
         : '<button class="mini-btn" id="btnRefill">补充全部词汇</button>'}
     </div>`;
     renderCardStats(deck);
+    if (options.focusCard) focusCardControl(deck.length ? '.flashcard' : '#btnRefill');
     return;
   }
   if (position >= deck.length) {
@@ -4314,6 +4469,7 @@ function renderCards(options = {}) {
       本轮完成 · 共 ${deck.length} 张<br>记忆曲线已为你安排下次复习时间。
       <br><br><button class="mini-btn" id="btnRestartRound">重新开始本轮</button></div>`;
     renderCardStats(deck);
+    if (options.focusCard) focusCardControl('#btnRestartRound');
     return;
   }
   const item = deck[position];
@@ -4368,7 +4524,14 @@ function renderCards(options = {}) {
   const learnedWord = isLearnedWordState(wordState);
   const latestRating = scoreLabel(wordState.lastScore);
   stage.innerHTML = `
-    <div class="flashcard" data-phase="${cardRevealed ? 'back' : 'front'}">
+    <div class="flashcard"
+         data-phase="${cardRevealed ? 'back' : 'front'}"
+         role="button"
+         tabindex="0"
+         aria-keyshortcuts="${cardRevealed ? 'ArrowLeft ArrowDown ArrowRight' : 'Enter Space'}"
+         aria-label="${esc(cardRevealed
+           ? `${item.v.w}，答案：${item.v.zh}。左箭头忘记，下箭头模糊，右箭头记住了`
+           : `${item.v.w}，按 Enter 或空格显示释义`)}">
       <div class="fc-top"><span>${position + 1} / ${deck.length}</span><span>${wordState.box ? 'BOX ' + wordState.box : 'NEW'}</span></div>
       <div class="fc-review-meta">${learnedWord
         ? `${latestRating ? `上次：${latestRating}` : '已学习'} · 下次：${dueLabel(wordState.due)}`
@@ -4380,24 +4543,104 @@ function renderCards(options = {}) {
           <div class="zh">${esc(item.v.zh)}</div>
           <div class="en">${esc(item.v.en)}</div>
           ${item.v.ex ? `<div class="ex">${esc(item.v.ex)}</div><div class="ex-zh">${esc(item.v.exZh || '')}</div>` : ''}
-        </div>` : `<div class="fc-hint">点击卡片显示释义</div>`}
+        </div>` : `<div class="fc-hint">点击卡片，或按 Enter / Space 显示释义</div>`}
       <button class="mini-btn fc-dict-btn" data-card-dict="${item.id}">词典与语境</button>
     </div>
     ${cardRevealed ? `
+      <div class="card-keyboard-hint" aria-hidden="true"><kbd>←</kbd> 忘记 <kbd>↓</kbd> 模糊 <kbd>→</kbd> 记住了</div>
       <div class="rate-row">
-        <button class="rate r0" data-score="0">忘记<small>${reviewIntervalLabel(0, wordState.box)}</small></button>
-        <button class="rate r1" data-score="1">模糊<small>${reviewIntervalLabel(1, wordState.box)}</small></button>
-        <button class="rate r2" data-score="2">记住了<small>${reviewIntervalLabel(2, wordState.box)}</small></button>
+        <button class="rate r0" data-score="0" aria-keyshortcuts="ArrowLeft">忘记<small>${reviewIntervalLabel(0, wordState.box)}</small></button>
+        <button class="rate r1" data-score="1" aria-keyshortcuts="ArrowDown">模糊<small>${reviewIntervalLabel(1, wordState.box)}</small></button>
+        <button class="rate r2" data-score="2" aria-keyshortcuts="ArrowRight">记住了<small>${reviewIntervalLabel(2, wordState.box)}</small></button>
       </div>` : ''}`;
   renderCardStats(deck);
+  if (options.focusCard) focusCardControl('.flashcard');
+}
+
+function quizMeaningSenses(value) {
+  return decodeHtmlText(value || '')
+    .normalize('NFKC')
+    .split(/[；;、，,/|｜]+/)
+    .map(part => part.replace(/[^\p{L}\p{N}]+/gu, ''))
+    .filter(Boolean);
+}
+
+function quizMeaningKey(value) {
+  return quizMeaningSenses(value).join('');
+}
+
+function quizMeaningSimilarity(left, right) {
+  const leftKey = quizMeaningKey(left);
+  const rightKey = quizMeaningKey(right);
+  if (!leftKey || !rightKey) return 0;
+  if (leftKey === rightKey) return 1;
+  if (Math.min(leftKey.length, rightKey.length) >= 2 &&
+      (leftKey.includes(rightKey) || rightKey.includes(leftKey))) {
+    return 1;
+  }
+
+  const leftChars = new Set([...leftKey]);
+  const rightChars = new Set([...rightKey]);
+  const sharedChars = [...leftChars].filter(char => rightChars.has(char)).length;
+  if (sharedChars && sharedChars / Math.min(leftChars.size, rightChars.size) >= 0.5) {
+    return 0.8;
+  }
+
+  const leftBigrams = new Set();
+  const rightBigrams = new Set();
+  [...leftKey].forEach((char, index, chars) => {
+    if (index < chars.length - 1) leftBigrams.add(char + chars[index + 1]);
+  });
+  [...rightKey].forEach((char, index, chars) => {
+    if (index < chars.length - 1) rightBigrams.add(char + chars[index + 1]);
+  });
+  const sharedBigrams = [...leftBigrams].filter(gram => rightBigrams.has(gram)).length;
+  return sharedBigrams / Math.max(1, leftBigrams.size + rightBigrams.size - sharedBigrams);
+}
+
+function quizMeaningsOverlap(left, right) {
+  const leftSenses = quizMeaningSenses(left);
+  const rightSenses = quizMeaningSenses(right);
+  return leftSenses.some(leftSense =>
+    rightSenses.some(rightSense =>
+      leftSense === rightSense ||
+      (Math.min(leftSense.length, rightSense.length) >= 2 &&
+        (leftSense.includes(rightSense) || rightSense.includes(leftSense)))));
+}
+
+function quizDistractorIsClose(correct, candidate) {
+  return quizMeaningsOverlap(correct.zh, candidate.zh) ||
+    quizMeaningSimilarity(correct.zh, candidate.zh) >= 0.75;
 }
 
 function makeQuiz(item) {
-  const others = ARTICLES
-    .flatMap(a => a.vocab.filter(v => v.w !== item.v.w))
+  const correct = item.v;
+  const seenWords = new Set([normalizeVocabularyWord(correct.w)]);
+  const seenMeanings = new Set([quizMeaningKey(correct.zh)]);
+  const candidates = ARTICLES
+    .flatMap(a => a.vocab)
+    .filter(v => {
+      const word = normalizeVocabularyWord(v.w);
+      const meaning = quizMeaningKey(v.zh);
+      if (!v.zh || seenWords.has(word) || seenMeanings.has(meaning)) return false;
+      seenWords.add(word);
+      seenMeanings.add(meaning);
+      return true;
+    });
+  const distinct = candidates
+    .filter(candidate => !quizDistractorIsClose(correct, candidate))
     .sort(() => Math.random() - 0.5)
     .slice(0, 3);
-  const opts = [{ zh: item.v.zh, ok: true }, ...others.map(v => ({ zh: v.zh, ok: false }))]
+  if (distinct.length < 3) {
+    const usedMeanings = new Set(distinct.map(candidate => quizMeaningKey(candidate.zh)));
+    const fallback = candidates
+      .filter(candidate => !usedMeanings.has(quizMeaningKey(candidate.zh)))
+      .sort((left, right) =>
+        quizMeaningSimilarity(correct.zh, left.zh) -
+        quizMeaningSimilarity(correct.zh, right.zh));
+    distinct.push(...fallback.slice(0, 3 - distinct.length));
+  }
+  const opts = [{ zh: correct.zh, ok: true }, ...distinct.map(v => ({ zh: v.zh, ok: false }))]
     .sort(() => Math.random() - 0.5);
   return { id: item.id, opts, answered: false, pick: null };
 }
@@ -4761,6 +5004,7 @@ function clearCategoryRevalidationResults(message = '筛选已更新，请生成
   renderCategoryRevalidationPreview();
   renderCategoryRevalidationScopeSummary();
   renderCategoryRevalidationFilterControls();
+  persistCategoryRevalidationSession(categoryRevalidationState);
 }
 
 function renderCategoryRevalidationScopeSummary(scope = revalidationScopeValue()) {
@@ -4803,6 +5047,53 @@ function renderCategoryRevalidationSources(coverage = KNOWLEDGE_SOURCE_COVERAGE)
     <a href="${esc(safeExternalUrl(source.url))}" target="_blank" rel="noopener">${esc(source.title || '权威来源')}</a>
     <span>${esc(source.scope || '')}</span>
   </span>`).join('');
+}
+
+function serializeCategoryRevalidationSession(session) {
+  if (!session) return null;
+  return {
+    sessionId: session.sessionId || '',
+    scope: session.scope || 'filtered',
+    online: session.online !== false,
+    results: Array.isArray(session.results) ? session.results : [],
+    coverage: Array.isArray(session.coverage) ? session.coverage : KNOWLEDGE_SOURCE_COVERAGE,
+    selected: [...(session.selected || [])],
+    contentSelected: [...(session.contentSelected || [])],
+    filters: { ...(session.filters || {}) },
+    initialFilters: { ...(session.initialFilters || session.filters || {}) },
+    articleQuery: session.articleQuery || '',
+    filterPanelOpen: session.filterPanelOpen === true,
+    running: session.running === true,
+    taskId: session.taskId || '',
+    progress: Number(session.progress || 0),
+    error: session.error || '',
+    completedAt: Number(session.completedAt || 0)
+  };
+}
+
+function hydrateCategoryRevalidationSession(saved) {
+  if (!saved || typeof saved !== 'object' || !Array.isArray(saved.results)) return null;
+  const interruptedWithoutResults = saved.running === true && !saved.results.length;
+  return {
+    ...saved,
+    target: null,
+    selected: new Set(Array.isArray(saved.selected) ? saved.selected : []),
+    contentSelected: new Set(Array.isArray(saved.contentSelected) ? saved.contentSelected : []),
+    filters: { ...(saved.filters || categoryRevalidationLibraryFilters()) },
+    initialFilters: { ...(saved.initialFilters || saved.filters || categoryRevalidationLibraryFilters()) },
+    running: false,
+    error: interruptedWithoutResults
+      ? '上次核验因窗口关闭而中断，请重新生成预览。'
+      : saved.error || ''
+  };
+}
+
+function persistCategoryRevalidationSession(session = categoryRevalidationState) {
+  const saved = serializeCategoryRevalidationSession(session);
+  if (!saved) return;
+  S.lastCategoryRevalidation = saved;
+  lastCategoryRevalidationSession = hydrateCategoryRevalidationSession(saved);
+  save();
 }
 
 function openCategoryRevalidation(options = {}) {
@@ -4874,8 +5165,8 @@ function openCategoryRevalidation(options = {}) {
     $('#revalidationStatus').style.color = 'var(--teal)';
   } else {
     $('#revalidationStatus').textContent = target
-      ? '当前知识卡核验：生成预览后才会写入分类。'
-      : '生成预览后才会写入分类。';
+      ? '当前知识卡核验：生成预览后才会合并分类、证据和内容。'
+      : '生成预览后才会合并分类、证据和内容。';
     $('#revalidationStatus').style.color = 'var(--ink-3)';
   }
   $('#btnApplyCategoryRevalidation').disabled =
@@ -4898,6 +5189,17 @@ function closeCategoryRevalidation() {
 
 function categoryLabel(category) {
   return KNOWLEDGE_CATEGORIES[category] || category || '未分类';
+}
+
+function categoryRevalidationResultApplicable(result) {
+  const evidence = result?.evidence || {};
+  return Boolean(
+    result?.contentFix ||
+    result?.analysis ||
+    evidence.independentSufficient === true ||
+    (evidence.model || []).length ||
+    (evidence.research || []).some(item => item.selected)
+  );
 }
 
 function categoryRevalidationCards(scope = revalidationScopeValue()) {
@@ -4996,7 +5298,7 @@ function renderCategoryRevalidationPreview() {
     const statusText = review && evidence.independentSufficient === true
       ? '需要人工确认'
       : independentStatusText;
-    const canApply = result.changed && evidence.independentSufficient === true;
+    const canApply = categoryRevalidationResultApplicable(result);
     const confidenceLabel = Number.isFinite(Number(result.categoryConfidence))
       ? `${Math.round(Number(result.categoryConfidence) * 100)}%`
       : '无置信度';
@@ -5060,7 +5362,7 @@ function renderCategoryRevalidationPreview() {
           <div>
             <b>内容完善</b>
             <span>${result.contentWarnings?.length
-              ? `${result.contentWarnings.map(esc).join('；')}。分类变更不会自动改写正文。`
+              ? `${result.contentWarnings.map(esc).join('；')}。应用核验时会一并合并可用正文建议，也可先单独对比调整。`
               : '分类结果未变化，但核验提供了可人工辨析的内容完善建议。'}</span>
           </div>
           ${result.contentFix ? `<div class="content-improvement-actions">
@@ -5097,6 +5399,43 @@ function contentFixDefaultMerge(result) {
     field,
     String(suggested[field] || '').trim() || String(original[field] || '')
   ]));
+}
+
+function mergeKnowledgeSources(...groups) {
+  const merged = [];
+  const seen = new Set();
+  for (const group of groups) {
+    for (const source of Array.isArray(group) ? group : []) {
+      if (!source) continue;
+      const key = safeExternalUrl(source.url) ||
+        `${String(source.title || source.publisher || '').trim()}|${String(source.key || '').trim()}`;
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      merged.push(source);
+    }
+  }
+  return merged;
+}
+
+function knowledgeVerificationFromResult(result, sources, verifiedAt = Date.now()) {
+  return {
+    analysis: String(
+      result.analysis ||
+      result.evidence?.independentAnalysis ||
+      result.categoryReason ||
+      ''
+    ).trim(),
+    reason: String(result.categoryReason || '').trim(),
+    confidence: Number.isFinite(Number(result.categoryConfidence))
+      ? Number(result.categoryConfidence)
+      : null,
+    evidence: result.evidence || {},
+    sources,
+    online: result.online || '',
+    onlineError: result.onlineError || '',
+    verifiedSources: Number(result.verifiedSources || 0),
+    verifiedAt
+  };
 }
 
 function contentFixEvidenceHtml(result) {
@@ -5237,7 +5576,7 @@ async function runCategoryRevalidation() {
   session.taskId = task?.id || '';
   session.progress = 0;
   session.error = '';
-  if (!session.target) lastCategoryRevalidationSession = session;
+  if (!session.target) persistCategoryRevalidationSession(session);
   button.disabled = true;
   status.style.color = 'var(--ink-3)';
   status.textContent = `正在按规则核验 ${cards.length} 张知识卡…`;
@@ -5285,7 +5624,7 @@ async function runCategoryRevalidation() {
       error: '',
       completedAt: Date.now()
     });
-    if (!session.target) lastCategoryRevalidationSession = session;
+    if (!session.target) persistCategoryRevalidationSession(session);
     const changed = results.filter(result => result.changed).length;
     const review = results.filter(result =>
       result.contentWarnings?.length ||
@@ -5317,7 +5656,7 @@ async function runCategoryRevalidation() {
       selected: new Set(),
       contentSelected: new Set()
     });
-    if (!session.target) lastCategoryRevalidationSession = session;
+    if (!session.target) persistCategoryRevalidationSession(session);
     if (categoryRevalidationState === session) {
       status.textContent = `核验失败：${message}`;
       status.style.color = 'var(--danger)';
@@ -5332,19 +5671,21 @@ async function runCategoryRevalidation() {
 function applyCategoryRevalidation() {
   const state = categoryRevalidationState;
   if (!state) return;
-  const selectedCategories = state.results.filter(result =>
+  const selectedResults = state.results.filter(result =>
     state.selected.has(`${result.articleId}:${result.cardId}`) &&
-    result.changed &&
-    result.evidence?.independentSufficient === true);
+    categoryRevalidationResultApplicable(result));
   const selectedContent = state.results.filter(result =>
     state.contentSelected?.has(`${result.articleId}:${result.cardId}`) &&
     result.contentFix);
-  if (!selectedCategories.length && !selectedContent.length) return;
-  if (selectedCategories.length) {
+  if (!selectedResults.length && !selectedContent.length) return;
+  const autoContentKeys = new Set();
+  let categoryChanges = 0;
+  let verificationMerges = 0;
+  if (selectedResults.length) {
     const backup = {
       id: `category-revalidation-${Date.now()}`,
       createdAt: Date.now(),
-      entries: selectedCategories.map(result => {
+      entries: selectedResults.map(result => {
         const article = ARTICLES.find(item => item.id === result.articleId);
         const card = article?.knowledge.find(item => item.id === result.cardId);
         return {
@@ -5357,34 +5698,64 @@ function applyCategoryRevalidation() {
             cardType: card.cardType,
             categoryReason: card.categoryReason,
             categoryConfidence: card.categoryConfidence,
-            categoryLocked: card.categoryLocked === true
+            categoryLocked: card.categoryLocked === true,
+            categorySources: card.categorySources,
+            categoryVerifiedAt: card.categoryVerifiedAt,
+            verification: card.verification,
+            one: card.one,
+            body: card.body,
+            cases: card.cases,
+            contentFixSource: card.contentFixSource,
+            contentFixedAt: card.contentFixedAt
           } : null
         };
       })
     };
-    for (const result of selectedCategories) {
+    for (const result of selectedResults) {
       const article = ARTICLES.find(item => item.id === result.articleId);
       const card = article?.knowledge.find(item => item.id === result.cardId);
       if (!card) continue;
       const existingOverride = S.knowledgeOverrides?.[result.articleId]?.[result.cardId] || {};
+      const verifiedAt = Date.now();
+      const verificationSources = mergeKnowledgeSources(
+        result.sources || [],
+        existingOverride.verification?.sources || [],
+        existingOverride.categorySources || []
+      );
+      const verification = knowledgeVerificationFromResult(result, verificationSources, verifiedAt);
       const override = {
         ...existingOverride,
-        category: result.suggested.category,
-        categories: result.suggested.categories,
-        cardType: result.suggested.cardType,
-        categoryReason: result.categoryReason,
-        categoryConfidence: result.categoryConfidence,
-        categoryLocked: true,
-        categorySources: result.sources || [],
-        categoryVerifiedAt: Date.now()
+        verification,
+        categorySources: verificationSources
       };
+      if (result.changed && result.suggested && result.evidence?.independentSufficient === true) {
+        Object.assign(override, {
+          category: result.suggested.category,
+          categories: result.suggested.categories,
+          cardType: result.suggested.cardType,
+          categoryReason: result.categoryReason,
+          categoryConfidence: result.categoryConfidence,
+          categoryLocked: true,
+          categoryVerifiedAt: verifiedAt
+        });
+        categoryChanges += 1;
+      }
+      if (result.contentFix) {
+        Object.assign(override, contentFixDefaultMerge(result), {
+          contentFixSource: result.contentFix.source || 'verification-merge',
+          contentFixedAt: verifiedAt
+        });
+        autoContentKeys.add(`${result.articleId}:${result.cardId}`);
+      }
       S.knowledgeOverrides[result.articleId] = S.knowledgeOverrides[result.articleId] || {};
       S.knowledgeOverrides[result.articleId][result.cardId] = override;
       Object.assign(card, override);
+      verificationMerges += 1;
     }
     S.knowledgeRevalidationBackups = [backup, ...(S.knowledgeRevalidationBackups || [])].slice(0, 20);
   }
   for (const result of selectedContent) {
+    if (autoContentKeys.has(`${result.articleId}:${result.cardId}`)) continue;
     applyKnowledgeContentPatch(result, contentFixDefaultMerge(result));
   }
   save();
@@ -5395,10 +5766,10 @@ function applyCategoryRevalidation() {
   if (cur) renderSide();
   if (activeKnowledge) renderKnowledgeDetail();
   $('#revalidationStatus').textContent =
-    `已应用 ${selectedCategories.length} 张分类变更、${selectedContent.length} 张内容完善。`;
+    `已合并 ${verificationMerges} 张核验结果，其中分类变更 ${categoryChanges} 张、内容完善 ${autoContentKeys.size + selectedContent.filter(result => !autoContentKeys.has(`${result.articleId}:${result.cardId}`)).length} 张。`;
   $('#revalidationStatus').style.color = 'var(--teal)';
-  $('#btnUndoCategoryRevalidation').hidden = !selectedCategories.length;
-  toast(`已应用 ${selectedCategories.length} 张分类变更、${selectedContent.length} 张内容完善`);
+  $('#btnUndoCategoryRevalidation').hidden = !selectedResults.length;
+  toast(`已合并 ${verificationMerges} 张核验结果，分类变更 ${categoryChanges} 张`);
 }
 
 function undoCategoryRevalidation() {
@@ -5408,6 +5779,8 @@ function undoCategoryRevalidation() {
     const article = ARTICLES.find(item => item.id === entry.articleId);
     const card = article?.knowledge.find(item => item.id === entry.cardId);
     if (!card) continue;
+    const currentOverride = S.knowledgeOverrides?.[entry.articleId]?.[entry.cardId] || null;
+    for (const field of Object.keys(currentOverride || {})) delete card[field];
     if (entry.previousOverride) {
       S.knowledgeOverrides[entry.articleId][entry.cardId] = entry.previousOverride;
       Object.assign(card, entry.previousOverride, { categoryLocked: true });
@@ -5422,9 +5795,9 @@ function undoCategoryRevalidation() {
   if (cur) renderSide();
   if (activeKnowledge) renderKnowledgeDetail();
   $('#btnUndoCategoryRevalidation').hidden = !(S.knowledgeRevalidationBackups || []).length;
-  $('#revalidationStatus').textContent = '已撤销上次分类核验。';
+  $('#revalidationStatus').textContent = '已撤销上次核验合并。';
   $('#revalidationStatus').style.color = 'var(--ink-3)';
-  toast('已撤销上次分类核验');
+  toast('已撤销上次核验合并');
 }
 
 let activeKnowledge = null;
@@ -5469,8 +5842,30 @@ function knowledgeResearchLabel(research) {
   if (!research) return '详解来源：未生成';
   if (research.status === 'disabled') return '详解来源：未联网';
   if (research.status === 'verified') return `详解来源：已核验 · ${research.verifiedSources || 0} 条`;
+  if (research.status === 'registry') return '详解来源：官方目录';
   if (research.status === 'unavailable') return '详解来源：核验失败';
   return '详解来源：无结果';
+}
+
+function knowledgeVerificationEvidenceHtml(verification) {
+  const evidence = verification?.evidence || {};
+  const groups = [
+    ['正文证据', evidence.main],
+    ['交叉证据', evidence.cross],
+    ['模型分析', evidence.model],
+    ['检索佐证', evidence.research],
+    ['限制证据', evidence.negative]
+  ]
+    .map(([label, items]) => [label, (items || []).filter(item => item?.text)])
+    .filter(([, items]) => items.length);
+  if (!groups.length) return '';
+  return `<div class="knowledge-verification-evidence">
+    <h4>核验证据</h4>
+    ${groups.map(([label, items]) => `<div>
+      <b>${esc(label)}</b>
+      ${items.slice(0, 4).map(item => `<span class="revalidation-snippet">${esc(item.text)}</span>`).join('')}
+    </div>`).join('')}
+  </div>`;
 }
 
 function openKnowledgeDetail(id) {
@@ -5494,13 +5889,32 @@ function renderKnowledgeDetail(answer = null, loading = false) {
   const inlineHistoryOpen = expandedInlineAIHistory.has(`knowledge:${chatKey}`);
   const displayedAnswer = answer || savedMessages[savedMessages.length - 1] || null;
   const detail = S.knowledgeDetails[k.id];
-  const authority = k.authority || detail?.authority || defaultKnowledgeAuthority(k.category);
-  const sources = Array.isArray(detail?.sources) ? detail.sources : [];
-  const caseStudies = Array.isArray(detail?.caseStudies) ? detail.caseStudies : [];
-  const cardType = detail?.cardType || k.cardType || (k.category === 'method' ? 'method' : 'concept');
-  const research = detail?.research || null;
-  const scenarios = Array.isArray(detail?.scenarios) ? detail.scenarios : [];
-  const indicators = Array.isArray(detail?.indicators) ? detail.indicators : [];
+  const verification = k.verification || null;
+  const detailFresh = detail &&
+    (!verification?.verifiedAt || Number(detail.generatedAt || 0) >= Number(verification.verifiedAt));
+  const activeDetail = detailFresh ? detail : null;
+  const authority = k.authority || activeDetail?.authority || defaultKnowledgeAuthority(k.category);
+  const sources = mergeKnowledgeSources(
+    verification?.sources || [],
+    Array.isArray(activeDetail?.sources) ? activeDetail.sources : []
+  );
+  const caseStudies = Array.isArray(activeDetail?.caseStudies) ? activeDetail.caseStudies : [];
+  const cardType = activeDetail?.cardType || k.cardType || (k.category === 'method' ? 'method' : 'concept');
+  const research = verification
+    ? {
+        status: verification.online === 'verified'
+          ? 'verified'
+          : verification.online === 'disabled'
+            ? 'disabled'
+            : verification.online === 'registry' ? 'registry' : 'unavailable',
+        verifiedSources: verification.verifiedSources || 0,
+        error: verification.onlineError || ''
+      }
+    : activeDetail?.research || null;
+  const scenarios = Array.isArray(activeDetail?.scenarios)
+    ? activeDetail.scenarios
+    : Array.isArray(k.scenarios) ? k.scenarios : [];
+  const indicators = Array.isArray(activeDetail?.indicators) ? activeDetail.indicators : [];
   $('#knowledgeDetailTitle').textContent = `${k.term} · 详解`;
   $('#knowledgeDetailSub').textContent = `${KNOWLEDGE_CATEGORIES[k.category] || '金融术语'} · ${k._src || k.suggestedTag || '来源知识库'} ·《${k._title || '当前文章'}》`;
   const activeCategories = knowledgeCategoriesFor(k);
@@ -5526,14 +5940,22 @@ function renderKnowledgeDetail(answer = null, loading = false) {
       <h3>${esc(k.term)} <em>${esc(k.en || '')}</em></h3>
       <p class="knowledge-one">${esc(k.one)}</p>
     </div>
+    ${verification ? `<div class="knowledge-detail-section knowledge-verification-detail">
+      <h4>核验补充分析</h4>
+      <p>${esc(verification.analysis || verification.reason || '本次核验没有返回新的分析文本。')}</p>
+      <small>${verification.verifiedAt ? new Date(verification.verifiedAt).toLocaleString('zh-CN') : ''}${verification.confidence ? ` · 置信度 ${Math.round(verification.confidence * 100)}%` : ''}</small>
+      ${knowledgeVerificationEvidenceHtml(verification)}
+    </div>` : ''}
     <div class="knowledge-detail-section">
       <h4>知识卡类型</h4>
-      <p><b>${esc(knowledgeTypeLabel(cardType))}</b>${detail?.classificationReason ? `：${esc(detail.classificationReason)}` : '。'}</p>
+      <p><b>${esc(knowledgeTypeLabel(cardType))}</b>${activeDetail?.classificationReason
+        ? `：${esc(activeDetail.classificationReason)}`
+        : verification?.reason ? `：${esc(verification.reason)}` : '。'}</p>
     </div>
     <div class="knowledge-detail-section">
       <h4>概念与详细解释</h4>
-      <p>${esc(detail?.detail || k.body)}</p>
-      ${detail?.mechanism ? `<h4>机制与逻辑</h4><p>${esc(detail.mechanism)}</p>` : ''}
+      <p>${esc(activeDetail?.detail || k.body)}</p>
+      ${activeDetail?.mechanism ? `<h4>机制与逻辑</h4><p>${esc(activeDetail.mechanism)}</p>` : ''}
     </div>
     ${scenarios.length || indicators.length ? `<div class="knowledge-detail-section">
       <h4>出现场景与观察指标</h4>
@@ -5559,12 +5981,12 @@ function renderKnowledgeDetail(answer = null, loading = false) {
           ${item.sourceTitle ? `<small>${esc(item.sourceTitle)}</small>` : ''}
         </div>`;
       }).join('')}</div>` : ''}
-      ${(detail?.examples || []).length ? detail.examples.map(item => `<p>${esc(item)}</p>`).join('') : ''}
-      ${!k.cases && !caseStudies.length && !(detail?.examples || []).length ? '<p>暂无可靠的案例材料。</p>' : ''}
+      ${(activeDetail?.examples || []).length ? activeDetail.examples.map(item => `<p>${esc(item)}</p>`).join('') : ''}
+      ${!k.cases && !caseStudies.length && !(activeDetail?.examples || []).length ? '<p>暂无可靠的案例材料。</p>' : ''}
     </div>
-    ${(detail?.methodSteps || k.methodSteps || []).length ? `<div class="knowledge-detail-section">
+    ${(activeDetail?.methodSteps || k.methodSteps || []).length ? `<div class="knowledge-detail-section">
       <h4>分析步骤</h4>
-      ${(detail?.methodSteps || k.methodSteps).map((item, index) => `<p>${index + 1}. ${esc(item)}</p>`).join('')}
+      ${(activeDetail?.methodSteps || k.methodSteps).map((item, index) => `<p>${index + 1}. ${esc(item)}</p>`).join('')}
     </div>` : ''}
     <div class="knowledge-detail-section">
       <h4>权威书目与来源</h4>
@@ -5582,11 +6004,13 @@ function renderKnowledgeDetail(answer = null, loading = false) {
     </div>
     <div class="knowledge-detail-section">
       <h4>证据与限制</h4>
-      <p>${esc(detail?.caution || '当前解释基于文章、知识卡与已提供的权威来源；涉及数据和政策判断时应回到原始来源核验。')}</p>
+      <p>${esc(activeDetail?.caution || '当前解释基于文章、知识卡与已提供的权威来源；涉及数据和政策判断时应回到原始来源核验。')}</p>
       <p class="knowledge-research-note">${esc(research?.status === 'verified'
         ? `详解来源联网核验：已取得 ${research.verifiedSources || 0} 条可核验来源；官方目录只用于继续检索，不代表已逐条核验具体报告。`
         : research?.status === 'disabled'
           ? '详解来源联网核验：本次未启用联网核验。来源需点击官方入口继续确认。'
+          : research?.status === 'registry'
+            ? '详解来源联网核验：本次使用官方目录入口，未逐条核验具体报告。'
           : `详解来源联网核验：本次未取得完整结果${research?.error ? `：${research.error}` : '。'}请将解释视为待核验材料。`)}</p>
     </div>
     <div class="knowledge-detail-section">
@@ -5702,7 +6126,7 @@ async function generateKnowledgeDetail() {
     });
     const data = await response.json();
     if (!data.ok) throw new Error(data.error || '详解生成失败');
-    S.knowledgeDetails[activeKnowledge.id] = data.result;
+    S.knowledgeDetails[activeKnowledge.id] = { ...data.result, generatedAt: Date.now() };
     save();
     renderKnowledgeDetail();
   } catch (error) {
@@ -5770,6 +6194,7 @@ function wireExport() {
     if (pick) {
       if (pick.checked) categoryRevalidationState.selected.add(pick.dataset.revalidationPick);
       else categoryRevalidationState.selected.delete(pick.dataset.revalidationPick);
+      persistCategoryRevalidationSession(categoryRevalidationState);
       $('#btnApplyCategoryRevalidation').disabled =
         categoryRevalidationState.selected.size === 0 &&
         categoryRevalidationState.contentSelected.size === 0;
@@ -5779,6 +6204,7 @@ function wireExport() {
     if (contentPick) {
       if (contentPick.checked) categoryRevalidationState.contentSelected.add(contentPick.dataset.contentFixPick);
       else categoryRevalidationState.contentSelected.delete(contentPick.dataset.contentFixPick);
+      persistCategoryRevalidationSession(categoryRevalidationState);
       $('#btnApplyCategoryRevalidation').disabled =
         categoryRevalidationState.selected.size === 0 &&
         categoryRevalidationState.contentSelected.size === 0;
@@ -5881,6 +6307,11 @@ function wireExport() {
     S.exportPicks.articleSort = e.target.value;
     save();
     renderExport();
+  });
+  $('#exportTabs').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-export-tab]');
+    if (!button) return;
+    setExportTab(button.dataset.exportTab);
   });
   ['expZh', 'expVocab', 'expKnow', 'expAnalysis', 'expMindMap', 'expNotes'].forEach(id => {
     $('#' + id).addEventListener('change', () => {
@@ -6132,6 +6563,22 @@ function setExportAnalysisKeys(keys, select) {
   }
   save();
   renderExport();
+}
+
+function setExportTab(tab = 'create') {
+  const next = tab === 'archive' ? 'archive' : 'create';
+  const createPanel = $('#exportCreatePanel');
+  const archivePanel = $('#exportArchivePanel');
+  if (createPanel) createPanel.hidden = next !== 'create';
+  if (archivePanel) archivePanel.hidden = next !== 'archive';
+  $$('#exportTabs [data-export-tab]').forEach(button => {
+    button.setAttribute('aria-selected', String(button.dataset.exportTab === next));
+    button.tabIndex = button.dataset.exportTab === next ? 0 : -1;
+  });
+  if (next === 'archive') {
+    renderExportArchive();
+    renderArchive();
+  }
 }
 
 function renderExport() {
@@ -6404,7 +6851,7 @@ function handoutAnalysisHtml(article, options) {
     .sort((a, b) => a - b);
   if (!indices.length) return '';
   return `<section class="handout-section analysis-section">
-    <div class="section-heading"><span>03</span><h2>精读解析选段</h2><small>${indices.length} 段</small></div>
+    <div class="section-heading"><span>解析</span><h2>精读解析选段</h2><small>${indices.length} 段</small></div>
     ${indices.map(index => {
       const paragraph = article.paragraphs[index];
       const english = paragraph.analysis?.english || {};
@@ -6451,24 +6898,113 @@ function handoutAnalysisHtml(article, options) {
   </section>`;
 }
 
-function handoutMindMapTreeHtml(node, depth = 1) {
+function handoutMindMapParagraphLabel(node) {
+  const numbers = [...new Set((node?.sourceParagraphs || [])
+    .map(Number)
+    .filter(number => Number.isInteger(number) && number > 0))]
+    .sort((left, right) => left - right);
+  if (!numbers.length) return '';
+  if (numbers.length === 1) return `P${numbers[0]}`;
+  const contiguous = numbers.every((number, index) => index === 0 || number === numbers[index - 1] + 1);
+  return contiguous
+    ? `P${numbers[0]}–P${numbers[numbers.length - 1]}`
+    : numbers.map(number => `P${number}`).join(' · ');
+}
+
+function handoutMindMapRole(node, index) {
+  if (node?.role) return node.role;
+  return {
+    thesis: '中心判断',
+    argument: '分论点',
+    evidence: '证据',
+    implication: '结论',
+    detail: '补充'
+  }[node?.kind] || `论证 ${index + 1}`;
+}
+
+function handoutMindMapReasoning(node) {
+  if (node?.reasoning) return node.reasoning;
+  return (node?.children || [])
+    .filter(child => child.kind !== 'evidence')
+    .map(child => child.label)
+    .filter(Boolean)
+    .slice(0, 2)
+    .join(' · ');
+}
+
+function handoutMindMapEvidence(node) {
+  if (node?.evidence) return node.evidence;
+  const child = (node?.children || []).find(item => item.kind === 'evidence' || item.kind === 'implication')
+    || (node?.children || [])[0];
+  return child?.label || '';
+}
+
+function handoutMindMapBranchHtml(node, index) {
   if (!node?.label) return '';
-  const kind = MIND_MAP_KIND_LABELS[node.kind] || '补充';
-  const children = (node.children || []).map(child => handoutMindMapTreeHtml(child, depth + 1)).join('');
-  return `<li class="mind-map-export-node depth-${depth}">
-    <span>${esc(kind)}</span><b>${esc(node.label)}</b>
-    ${children ? `<ul>${children}</ul>` : ''}
-  </li>`;
+  const role = handoutMindMapRole(node, index);
+  const paragraphs = handoutMindMapParagraphLabel(node);
+  const reasoning = handoutMindMapReasoning(node);
+  const evidence = handoutMindMapEvidence(node);
+  return `<article class="mind-map-branch ${index % 2 ? 'is-right' : 'is-left'}">
+    <div class="mind-map-branch-meta">
+      <span class="mind-map-role">${esc(role)}</span>
+      ${paragraphs ? `<span class="mind-map-paragraphs">${esc(paragraphs)}</span>` : ''}
+    </div>
+    <h3>${esc(node.label)}</h3>
+    ${reasoning ? `<p class="mind-map-reasoning">${esc(reasoning)}</p>` : ''}
+    ${evidence ? `<p class="mind-map-evidence"><span>证据</span>${esc(evidence)}</p>` : ''}
+  </article>`;
+}
+
+function handoutMindMapStructureHtml(branches) {
+  const entries = branches
+    .map(branch => ({
+      label: handoutMindMapRole(branch, 0),
+      paragraphs: handoutMindMapParagraphLabel(branch)
+    }))
+    .filter(entry => entry.paragraphs || entry.label);
+  if (!entries.length) return '';
+  return `<div class="mind-map-structure">
+    <span>文章骨架</span>
+    <div>${entries.map((entry, index) => `${index ? '<i>→</i>' : ''}<b>${esc(entry.paragraphs || `论证 ${index + 1}`)}</b><small>${esc(entry.label)}</small>`).join('')}</div>
+  </div>`;
 }
 
 function handoutMindMapHtml(article, options) {
   if (!options.mindMap) return '';
   const map = S.mindMaps?.[article.id];
   if (!map?.root) return '';
+  const branches = (map.root.children || []).filter(node => node?.label);
+  const branchGroups = [];
+  const sheetCount = Math.max(1, Math.ceil(branches.length / 4));
+  const baseSize = Math.floor(branches.length / sheetCount);
+  const largerSheets = branches.length % sheetCount;
+  let cursor = 0;
+  for (let index = 0; index < sheetCount; index += 1) {
+    const size = baseSize + (index < largerSheets ? 1 : 0);
+    branchGroups.push(branches.slice(cursor, cursor + size));
+    cursor += size;
+  }
+  const context = map.context?.label || '';
+  const contextParagraphs = handoutMindMapParagraphLabel(map.context);
+  const lastImplication = [...branches].reverse().find(node => node.kind === 'implication');
+  const conclusion = map.summary || lastImplication?.label || '';
+  const sheets = branchGroups.map((group, groupIndex) => {
+    const isContinuation = groupIndex > 0;
+    const isFinal = groupIndex === branchGroups.length - 1;
+    return `<div class="mind-map-sheet${isContinuation ? ' is-continuation' : ''}">
+      ${isContinuation
+        ? `<div class="mind-map-continuation"><span>承接中心判断</span><b>${esc(map.root.label)}</b></div>`
+        : `${context ? `<div class="mind-map-context"><span>${esc(contextParagraphs || '背景')}</span><p>${esc(context)}</p></div>` : ''}
+          <div class="mind-map-thesis"><span>中心判断</span><p>${esc(map.root.label)}</p></div>`}
+      ${group.length ? `<div class="mind-map-thread">${group.map((branch, index) => handoutMindMapBranchHtml(branch, groupIndex * 4 + index)).join('')}</div>` : ''}
+      ${isFinal && conclusion ? `<div class="mind-map-conclusion"><span>结论</span><p>${esc(conclusion)}</p></div>` : ''}
+      ${isFinal ? handoutMindMapStructureHtml(branches) : ''}
+    </div>`;
+  }).join('');
   return `<section class="handout-section mind-map-section">
-    <div class="section-heading"><span>MAP</span><h2>文章思维导图</h2><small>${esc(map.title || article.title)}</small></div>
-    ${map.summary ? `<p class="mind-map-export-summary">${esc(map.summary)}</p>` : ''}
-    <ul class="mind-map-export-tree">${handoutMindMapTreeHtml(map.root)}</ul>
+    <div class="section-heading"><span>导图</span><h2>文章论证图</h2><small>${esc(map.title || article.title)}</small></div>
+    ${sheets}
   </section>`;
 }
 
@@ -6500,8 +7036,14 @@ function handoutArticleHtml(article, number, options) {
     ${handoutAnalysisHtml(article, options)}
     ${handoutMindMapHtml(article, options)}
     ${options.vocab && vocabulary.length ? `<section class="handout-section vocabulary-section">
-      <div class="section-heading"><span>${options.analysis ? '04' : '03'}</span><h2>本篇词汇</h2><small>${esc(exportVocabularyFocusLabel(article, options))}</small></div>
+      <div class="section-heading"><span>词汇</span><h2>本篇词汇</h2><small>${esc(exportVocabularyFocusLabel(article, options))}</small></div>
       <table class="vocab-table">
+        <colgroup>
+          <col style="width:18%">
+          <col style="width:21%">
+          <col style="width:22%">
+          <col style="width:39%">
+        </colgroup>
         <thead><tr><th>词汇</th><th>音标 / 词性</th><th>语境释义</th><th>English</th></tr></thead>
         <tbody>${vocabulary.map(vocab => `<tr>
           <td><b>${esc(vocab.w)}</b></td>
@@ -6512,11 +7054,11 @@ function handoutArticleHtml(article, number, options) {
       </table>
     </section>` : ''}
     ${options.know && article.knowledge.length ? `<section class="handout-section knowledge-section">
-      <div class="section-heading"><span>${options.analysis ? '05' : '04'}</span><h2>知识卡</h2><small>${article.knowledge.length} 张</small></div>
+      <div class="section-heading"><span>知识</span><h2>知识卡</h2><small>${article.knowledge.length} 张</small></div>
       <div class="knowledge-grid">${article.knowledge.map(handoutKnowledgeHtml).join('')}</div>
     </section>` : ''}
     ${options.notes && notes.length ? `<section class="handout-section notes-section">
-      <div class="section-heading"><span>${options.analysis ? '06' : '05'}</span><h2>我的标注</h2><small>${notes.length} 条</small></div>
+      <div class="section-heading"><span>标注</span><h2>我的标注</h2><small>${notes.length} 条</small></div>
       ${notes.map(mark => `<div class="handout-note">
         <span>${mark.type === 'sentence' ? '句子' : '段落'} · 第 ${mark.i + 1} 段</span>
         <p>${esc(mark.text)}</p>
@@ -6547,17 +7089,38 @@ function buildHandoutHtml(list, options, meta = {}) {
 <meta charset="utf-8">
 <title>FinLens 财经外刊精读讲义</title>
 <style>
-@page { size: A4; margin: 15mm 15mm 17mm; }
+@page {
+  size: A4;
+  margin: 18mm 24mm 20mm;
+  background: #fbf8f2;
+  @top-left {
+    content: "FINLENS · 财经外刊精读讲义";
+    color: #7c746c;
+    font: 7.5pt/1.2 "Courier New", monospace;
+    letter-spacing: .04em;
+  }
+  @bottom-center {
+    content: "第 " counter(page) " 页 / 共 " counter(pages) " 页";
+    color: #7c746c;
+    font: 7.5pt/1.2 "Courier New", monospace;
+  }
+}
 * { box-sizing: border-box; }
-html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+html {
+  min-height: 100%;
+  background: #fbf8f2;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
 body {
+  min-height: 100vh;
   margin: 0; color: #211f1d; background: #fbf8f2;
   font: 10pt/1.68 "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif;
 }
 h1, h2, h3, h4, p { margin-top: 0; }
 .handout-cover {
-  min-height: 258mm; display: flex; flex-direction: column;
-  break-after: page; padding: 10mm 4mm 3mm;
+  min-height: 256mm; display: flex; flex-direction: column;
+  break-after: page; padding: 10mm 2mm 3mm;
 }
 .cover-rule { width: 42mm; height: 4px; background: #b84239; margin-bottom: 16mm; }
 .cover-kicker { color: #b84239; font: 700 9pt/1.2 "Courier New", monospace; letter-spacing: .1em; }
@@ -6578,32 +7141,38 @@ h1, h2, h3, h4, p { margin-top: 0; }
 .cover-foot { margin-top: auto; padding-top: 10mm; color: #7c746c; font-size: 8.5pt; display: flex; justify-content: space-between; gap: 10mm; }
 .cover-tags { display: flex; flex-wrap: wrap; gap: 2mm; }
 .cover-tags span { padding: 1.4mm 2.4mm; border: 1px solid #d8cec1; color: #514b46; background: #f2ebe1; }
-.handout-article { break-before: page; }
-.article-heading { display: grid; grid-template-columns: 17mm minmax(0, 1fr); gap: 7mm; padding-bottom: 9mm; border-bottom: 2px solid #211f1d; }
+.handout-article { break-before: page; width: 100%; max-width: 152mm; margin: 0 auto; }
+.article-heading { display: grid; grid-template-columns: 17mm minmax(0, 1fr); gap: 7mm; padding-bottom: 7mm; border-bottom: 2px solid #211f1d; }
 .article-number { color: #b84239; font: 700 24pt/1 "Courier New", monospace; }
 .article-kicker { color: #7c746c; font: 8pt/1.3 "Courier New", monospace; letter-spacing: .03em; }
 .article-title-wrap h1 { margin: 2mm 0; color: #211f1d; font: 700 21pt/1.25 Georgia, "Songti SC", serif; }
 .article-title-wrap > p { margin-bottom: 4mm; color: #5d5650; font-size: 9.5pt; }
 .article-meta { display: flex; flex-wrap: wrap; gap: 2mm; }
 .article-meta span { padding: 1.2mm 2.2mm; background: #f1e9de; color: #514b46; font-size: 8pt; }
-.handout-section { margin-top: 10mm; }
-.section-heading { display: grid; grid-template-columns: 10mm minmax(0, 1fr) auto; align-items: baseline; gap: 4mm; margin-bottom: 5mm; padding-bottom: 2.5mm; border-bottom: 1px solid #d8cec1; break-after: avoid; }
-.section-heading > span { color: #b84239; font: 700 8pt "Courier New", monospace; }
+.handout-section { margin-top: 7mm; break-inside: auto; }
+.handout-section + .handout-section { margin-top: 6mm; }
+.section-heading { display: grid; grid-template-columns: 14mm minmax(0, 1fr) auto; align-items: baseline; gap: 3mm; margin-bottom: 3mm; padding-bottom: 1.6mm; border-bottom: 1px solid #d8cec1; break-after: avoid; }
+.section-heading > span { color: #b84239; font: 700 7.5pt "Courier New", monospace; }
 .section-heading h2 { margin: 0; color: #211f1d; font: 700 13pt/1.3 Georgia, "Songti SC", serif; }
 .section-heading small { color: #7c746c; font-size: 8pt; }
-.paragraph-list { display: flex; flex-direction: column; gap: 5mm; }
-.handout-paragraph { display: grid; grid-template-columns: 10mm minmax(0, 1fr); gap: 4mm; break-inside: avoid; }
+.paragraph-list { display: flex; flex-direction: column; gap: 4mm; }
+.handout-paragraph {
+  display: grid; grid-template-columns: 10mm minmax(0, 1fr); gap: 4mm;
+  break-inside: auto; orphans: 3; widows: 3;
+}
 .paragraph-number { color: #a99d91; font: 8pt/1.5 "Courier New", monospace; }
-.paragraph-en { margin-bottom: 2.2mm; color: #211f1d; font: 10.5pt/1.78 Georgia, "Times New Roman", serif; }
+.paragraph-en { margin-bottom: 2.2mm; color: #211f1d; font: 10.5pt/1.76 Georgia, "Times New Roman", serif; orphans: 3; widows: 3; }
 .paragraph-zh { margin: 0; padding-left: 4mm; border-left: 2px solid #d8cec1; color: #5d5650; font-size: 9pt; line-height: 1.8; }
-.vocab-table { width: 100%; border-collapse: collapse; font-size: 8.5pt; break-inside: auto; }
+.vocab-table { width: 100%; border-collapse: collapse; font-size: 9.5pt; break-inside: auto; }
 .vocab-table thead { display: table-header-group; }
-.vocab-table th { padding: 2.5mm; background: #211f1d; color: #fff8ef; text-align: left; font-size: 8pt; font-weight: 600; }
-.vocab-table td { padding: 2.5mm; border-bottom: 1px solid #e6ddd1; vertical-align: top; line-height: 1.55; }
-.vocab-table td b { color: #211f1d; font: 700 10pt Georgia, serif; }
+.vocab-table tr { break-inside: avoid; }
+.vocab-table th { padding: 1.6mm; background: #211f1d; color: #fff8ef; text-align: left; font-size: 8.5pt; font-weight: 600; }
+.vocab-table td { padding: 1.6mm; border-bottom: 1px solid #e6ddd1; vertical-align: top; line-height: 1.5; }
+.vocab-table td:nth-child(2) { white-space: nowrap; }
+.vocab-table td b { color: #211f1d; font: 700 10.5pt Georgia, serif; }
 .vocab-table td span { color: #7c746c; }
-.analysis-section { break-before: page; }
-.analysis-selection { break-inside: avoid; margin-bottom: 6mm; padding: 4.5mm; border: 1px solid #d8cec1; background: #fffaf2; }
+.analysis-section { break-before: auto; }
+.analysis-selection { break-inside: avoid; margin-bottom: 4mm; padding: 4mm; border: 1px solid #d8cec1; background: #fffaf2; }
 .analysis-selection-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 2.5mm; color: #b84239; font: 8pt "Courier New", monospace; }
 .analysis-selection-head b { color: #514b46; font-weight: 600; }
 .analysis-selection blockquote { margin: 0 0 4mm; padding-left: 4mm; border-left: 2px solid #b84239; color: #514b46; font: 9.5pt/1.7 Georgia, serif; }
@@ -6615,7 +7184,7 @@ h1, h2, h3, h4, p { margin-top: 0; }
 .analysis-column h4 { margin-bottom: 2mm; color: #4f5f57; font-size: 9pt; }
 .finance-column h4 { color: #8a5b13; }
 .focus-column h4 { color: #9b594f; }
-.analysis-column p { margin-bottom: 2.2mm; color: #514b46; font-size: 8.5pt; line-height: 1.65; }
+.analysis-column p { margin-bottom: 2.2mm; color: #514b46; font-size: 9pt; line-height: 1.68; }
 .analysis-column p b { display: block; margin-bottom: .6mm; color: #211f1d; font-size: 8pt; }
 .analysis-column .muted { color: #a99d91; }
 .analysis-focus-note { margin-top: 4mm; padding: 3mm; border: 1px solid #d8cec1; background: #f2ebe1; }
@@ -6623,28 +7192,70 @@ h1, h2, h3, h4, p { margin-top: 0; }
 .analysis-focus-note p { margin-bottom: 2mm; color: #514b46; font-size: 8.5pt; line-height: 1.65; }
 .analysis-focus-note div { display: flex; flex-wrap: wrap; gap: 2mm; }
 .analysis-focus-note span { padding: 1mm 2mm; border: 1px solid #d8cec1; color: #4f5f57; font-size: 8pt; }
-.mind-map-section { break-before: page; }
-.mind-map-export-summary { margin: 0 0 4mm; color: #514b46; font-size: 9pt; line-height: 1.7; }
-.mind-map-export-tree, .mind-map-export-tree ul { list-style: none; margin: 0; padding-left: 6mm; }
-.mind-map-export-tree { padding-left: 0; }
-.mind-map-export-node { position: relative; margin: 2.5mm 0; padding: 2.5mm 3mm; border-left: 2px solid #b67962; background: #fbf8f2; break-inside: avoid; }
-.mind-map-export-node:before { content: ""; position: absolute; left: -6mm; top: 5mm; width: 4mm; border-top: 1px solid #d8cec1; }
-.mind-map-export-tree > .mind-map-export-node:before { display: none; }
-.mind-map-export-node > span { display: inline-block; margin-right: 2mm; color: #9b594f; font-size: 7.5pt; }
-.mind-map-export-node > b { color: #211f1d; font-size: 9pt; }
-.knowledge-section { break-before: page; }
-.knowledge-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; }
-.knowledge-card { break-inside: avoid; padding: 4mm; border: 1px solid #d8cec1; border-top: 2px solid #211f1d; background: #fbf8f2; }
-.knowledge-labels { display: flex; flex-wrap: wrap; gap: 1.5mm; margin-bottom: 2.5mm; }
-.knowledge-labels span { padding: 1mm 2mm; background: #f2dfda; color: #b84239; font-size: 7.5pt; }
+.mind-map-section { break-before: auto; }
+.mind-map-sheet { break-inside: avoid; page-break-inside: avoid; padding-top: 2mm; }
+.mind-map-sheet + .mind-map-sheet { margin-top: 7mm; padding-top: 7mm; border-top: 1px solid #d8cec1; }
+.mind-map-context { margin: 0 0 4mm; padding: 3mm 4mm; border-left: 2px solid #b84239; background: #fbf8f2; }
+.mind-map-context > span, .mind-map-thesis > span, .mind-map-conclusion > span, .mind-map-continuation > span {
+  display: block; margin-bottom: 1mm; color: #9b594f; font-size: 7.5pt; font-weight: 600;
+}
+.mind-map-context p, .mind-map-thesis p, .mind-map-conclusion p { margin: 0; }
+.mind-map-context p { color: #514b46; font-size: 8.5pt; line-height: 1.65; }
+.mind-map-thesis { margin: 0 0 5mm; padding: 4mm 5mm; border-left: 3px solid #b84239; background: #f3e5df; }
+.mind-map-thesis p { color: #211f1d; font: 700 13pt/1.55 Georgia, "Songti SC", serif; }
+.mind-map-continuation { margin: 0 0 5mm; padding: 3mm 4mm; border-top: 1px solid #d8cec1; border-bottom: 1px solid #d8cec1; }
+.mind-map-continuation b { display: block; color: #514b46; font: 700 9pt/1.5 Georgia, "Songti SC", serif; }
+.mind-map-thread { position: relative; padding: 2mm 0; }
+.mind-map-thread:before {
+  content: ""; position: absolute; left: 50%; top: 0; bottom: 0;
+  border-left: 1px solid #b8afa4;
+}
+.mind-map-branch {
+  position: relative; width: calc(50% - 7mm); margin-bottom: 4mm;
+  padding: 3mm 3.5mm; background: #fffaf2; break-inside: avoid;
+}
+.mind-map-branch.is-left { margin-right: auto; }
+.mind-map-branch.is-right { margin-left: auto; }
+.mind-map-branch:after {
+  content: ""; position: absolute; top: 7mm; width: 7mm;
+  border-top: 1px solid #738078;
+}
+.mind-map-branch.is-left:after { right: -7mm; }
+.mind-map-branch.is-right:after { left: -7mm; }
+.mind-map-branch-meta { display: flex; align-items: baseline; justify-content: space-between; gap: 2mm; margin-bottom: 1.2mm; }
+.mind-map-role { color: #4f5f57; font-size: 7.5pt; font-weight: 600; }
+.mind-map-paragraphs { color: #9b594f; font: 7pt "Courier New", monospace; white-space: nowrap; }
+.mind-map-branch h3 { margin: 0 0 1.4mm; color: #211f1d; font: 700 10pt/1.45 Georgia, "Songti SC", serif; }
+.mind-map-reasoning { margin: 0 0 1.6mm; color: #514b46; font-size: 8.3pt; line-height: 1.55; }
+.mind-map-evidence { margin: 0; color: #211f1d; font-size: 7.8pt; line-height: 1.5; }
+.mind-map-evidence span { display: inline-block; margin-right: 1.5mm; color: #b84239; font-weight: 600; }
+.mind-map-conclusion { margin-top: 5mm; padding: 3mm 4mm; border-top: 2px solid #b84239; background: #fbf8f2; }
+.mind-map-conclusion p { color: #211f1d; font: 700 9.5pt/1.55 Georgia, "Songti SC", serif; }
+.mind-map-structure { margin-top: 5mm; padding-top: 3mm; border-top: 1px solid #d8cec1; }
+.mind-map-structure > span { display: block; margin-bottom: 2mm; color: #9b594f; font-size: 7.5pt; font-weight: 600; }
+.mind-map-structure > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1.2mm 2mm; }
+.mind-map-structure b { color: #b84239; font: 7.5pt "Courier New", monospace; }
+.mind-map-structure small { color: #514b46; font-size: 7.8pt; }
+.mind-map-structure i { color: #a99d91; font-style: normal; }
+.knowledge-section { break-before: auto; }
+.knowledge-grid { display: block; font-size: 0; }
+.knowledge-card {
+  display: inline-block; vertical-align: top; width: calc(50% - 1.5mm);
+  margin: 0 3mm 3mm 0; break-inside: avoid; padding: 2.5mm;
+  border: 1px solid #d8cec1; border-top: 2px solid #211f1d;
+  background: #fbf8f2; font-size: initial;
+}
+.knowledge-card:nth-child(2n) { margin-right: 0; }
+.knowledge-labels { display: flex; flex-wrap: wrap; gap: 1mm; margin-bottom: 1.2mm; }
+.knowledge-labels span { padding: 1mm 2mm; background: #f2dfda; color: #b84239; font-size: 8pt; }
 .knowledge-labels .knowledge-type { background: #eee8df; color: #5d5650; }
-.knowledge-card h3 { margin-bottom: 2mm; color: #211f1d; font: 700 12pt/1.35 Georgia, "Songti SC", serif; }
+.knowledge-card h3 { margin-bottom: 1.2mm; color: #211f1d; font: 700 11pt/1.25 Georgia, "Songti SC", serif; }
 .knowledge-card h3 em { color: #7c746c; font: 400 8pt/1.4 "Courier New", monospace; font-style: normal; }
-.knowledge-card p { margin-bottom: 2.5mm; color: #514b46; font-size: 8.8pt; line-height: 1.7; }
+.knowledge-card p { margin-bottom: 1.2mm; color: #514b46; font-size: 9.5pt; line-height: 1.45; }
 .knowledge-card .knowledge-one { color: #211f1d; font-weight: 600; }
-.knowledge-case { margin-top: 2mm; padding: 2.5mm; background: #f7efe2; color: #73510d; font-size: 8pt; line-height: 1.6; }
+.knowledge-case { margin-top: 1mm; padding: 1.4mm; background: #f7efe2; color: #73510d; font-size: 9pt; line-height: 1.45; }
 .knowledge-case b { display: block; margin-bottom: 1mm; }
-.notes-section { break-before: page; }
+.notes-section { break-before: auto; }
 .handout-note { break-inside: avoid; margin-bottom: 3mm; padding: 3mm 4mm; background: #fffaf2; border-left: 2px solid #c48a27; }
 .handout-note span { color: #8a5b13; font-size: 8pt; }
 .handout-note p { margin: 1.5mm 0; color: #514b46; font: 9pt/1.65 Georgia, serif; }
@@ -7989,11 +8600,18 @@ function wireSettings() {
     $$('#setVocabDetail button').forEach(x => x.classList.toggle('on', x === b));
   });
   $('#setVocabFocus').addEventListener('change', (e) => {
-    const previous = S.settings.vocabFocus;
     S.settings.vocabFocus = e.target.value;
     save();
-    if (previous !== e.target.value && cur) updateCurrentArticleFocus();
-    else toast('词汇侧重已保存，将在下次导入时生效');
+    const status = $('#vocabFocusStatus');
+    if (status) {
+      status.dataset.state = 'pending';
+      status.textContent = '已保存为默认侧重。点击“预览当前文章影响”后再决定是否应用。';
+    }
+  });
+  $('#btnPreviewVocabFocusSettings').addEventListener('click', () => {
+    if (!cur) return toast('请先在阅读台打开一篇文章');
+    $('#settingsModal').hidden = true;
+    openVocabManage();
   });
   $('#setResearchOnline').addEventListener('change', (e) => {
     S.settings.researchOnline = e.target.checked;
@@ -8120,8 +8738,12 @@ function wireSettings() {
     location.reload();
   });
   $('#btnHelp').addEventListener('click', () => {
-    toast('快捷键：1-4 切换视图 · T 切换译文 · M 切换模式 · V 词汇标注 · K 术语标注');
+    const dialog = $('#helpDialog');
+    if (!dialog) return;
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
   });
+  $('#btnCloseHelp').addEventListener('click', () => $('#helpDialog')?.close());
 }
 
 function openLearningSettings() {
@@ -8159,6 +8781,8 @@ function openEngineSettings() {
   $('#setCrawlIntervalMin').value = String(S.settings.crawlIntervalMin || 60);
   $('#setCrawlMaxItems').value = S.settings.crawlMaxItems || 3;
   $('#setCrawlAnnotate').checked = S.settings.crawlAnnotate !== false;
+  $('#engineAdvancedConfig').open = false;
+  $('#engineDictionaryAudio').open = false;
   paintCrawlStatus();
   paintEngine();
   $('#engineModal').hidden = false;
@@ -8166,6 +8790,12 @@ function openEngineSettings() {
 }
 
 function paintEngine() {
+  const summary = $('#engineConnectionSummary');
+  if (summary) {
+    const configured = hasEngineCredential();
+    summary.textContent = configured ? '当前：已配置模型连接' : '当前：离线可用';
+    summary.classList.toggle('is-offline', !configured);
+  }
   renderTaskCenter();
 }
 
@@ -10119,28 +10749,221 @@ async function doImport() {
   btn.disabled = false;
 }
 
-/* ================= 快捷键 ================= */
+/* ================= 弹窗焦点与快捷键 ================= */
+const MODAL_FOCUSABLE_SELECTOR = [
+  'button:not([disabled])',
+  'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  'a[href]',
+  'summary',
+  '[tabindex]:not([tabindex="-1"])'
+].join(', ');
+
+function isEditableShortcutTarget(target) {
+  return target instanceof Element && Boolean(target.closest(
+    'input, textarea, select, [contenteditable="true"], [contenteditable=""]'
+  ));
+}
+
+function topOpenModal() {
+  for (let index = modalStack.length - 1; index >= 0; index -= 1) {
+    if (!modalStack[index].hidden) return modalStack[index];
+  }
+  return null;
+}
+
+function hasOpenModal() {
+  return Boolean(topOpenModal() || document.querySelector('dialog[open]'));
+}
+
+function visibleFocusables(container) {
+  return [...container.querySelectorAll(MODAL_FOCUSABLE_SELECTOR)]
+    .filter(element =>
+      !element.hidden &&
+      (!element.closest('details:not([open])') || element.matches('summary')) &&
+      element.getClientRects().length > 0
+    );
+}
+
+function modalInitialFocus(modal) {
+  const focusables = visibleFocusables(modal);
+  return focusables.find(element => element.matches('[data-autofocus], [autofocus]'))
+    || focusables.find(element => element.closest('.modal-scroll') && element.matches('input:not([type="hidden"])'))
+    || focusables.find(element => element.closest('.modal-scroll') && element.matches('select'))
+    || focusables.find(element => element.closest('.modal-scroll') && element.matches('textarea'))
+    || focusables.find(element => element.closest('.modal-scroll') && element.matches('button'))
+    || focusables.find(element => element.closest('.modal-head'))
+    || focusables[0]
+    || modal.querySelector('.modal-body');
+}
+
+function clearModalBackgroundInert() {
+  for (const { node, inert, ariaHidden } of modalBackgroundInert) {
+    if (inert) node.setAttribute('inert', '');
+    else node.removeAttribute('inert');
+    if (ariaHidden === null) node.removeAttribute('aria-hidden');
+    else node.setAttribute('aria-hidden', ariaHidden);
+  }
+  modalBackgroundInert = [];
+}
+
+function syncModalBackground() {
+  clearModalBackgroundInert();
+  const top = topOpenModal();
+  document.querySelectorAll('.modal').forEach(modal => {
+    const inactive = !modal.hidden && modal !== top;
+    modal.toggleAttribute('inert', inactive);
+  });
+  if (!top) return;
+
+  let branch = top;
+  while (branch && branch !== document.body) {
+    const parent = branch.parentElement;
+    if (!parent) break;
+    for (const sibling of parent.children) {
+      if (sibling === branch) continue;
+      if (['SCRIPT', 'STYLE', 'LINK', 'META'].includes(sibling.tagName)) continue;
+      if (sibling.classList.contains('icon-sprite')) continue;
+      modalBackgroundInert.push({
+        node: sibling,
+        inert: sibling.hasAttribute('inert'),
+        ariaHidden: sibling.getAttribute('aria-hidden')
+      });
+      sibling.setAttribute('inert', '');
+      sibling.setAttribute('aria-hidden', 'true');
+    }
+    branch = parent;
+  }
+}
+
+function activateModal(modal) {
+  const existing = modalFocusState.get(modal);
+  if (existing?.active) return;
+  const previousFocus = document.activeElement instanceof HTMLElement
+    ? document.activeElement
+    : null;
+  modalFocusState.set(modal, { active: true, previousFocus });
+  modalStack.push(modal);
+  syncModalBackground();
+  requestAnimationFrame(() => {
+    const target = modalInitialFocus(modal);
+    if (!target) return;
+    if (!target.hasAttribute('tabindex') && target === modal.querySelector('.modal-body')) {
+      target.setAttribute('tabindex', '-1');
+    }
+    target.focus({ preventScroll: true });
+  });
+}
+
+function deactivateModal(modal) {
+  const state = modalFocusState.get(modal);
+  if (!state?.active) return;
+  state.active = false;
+  const index = modalStack.lastIndexOf(modal);
+  if (index >= 0) modalStack.splice(index, 1);
+  syncModalBackground();
+  const previousFocus = state.previousFocus;
+  modalFocusState.delete(modal);
+  if (previousFocus?.isConnected && !previousFocus.closest('[inert]')) {
+    requestAnimationFrame(() => previousFocus.focus({ preventScroll: true }));
+  }
+}
+
+function prepareModalSemantics(modal) {
+  if (!modal?.classList.contains('modal')) return;
+  modal.setAttribute('role', 'dialog');
+  modal.setAttribute('aria-modal', 'true');
+  const title = modal.querySelector('.modal-head h3, .modal-head h2');
+  if (title) {
+    if (!title.id) title.id = `${modal.id || 'modal'}-title`;
+    modal.setAttribute('aria-labelledby', title.id);
+  }
+}
+
+function wireModalAccessibility() {
+  const modals = $$('.modal');
+  modals.forEach(prepareModalSemantics);
+  if (modalObserver) return;
+  modalObserver = new MutationObserver(records => {
+    for (const record of records) {
+      const modal = record.target;
+      if (!(modal instanceof HTMLElement) || !modal.classList.contains('modal')) continue;
+      if (modal.hidden) deactivateModal(modal);
+      else activateModal(modal);
+    }
+  });
+  modals.forEach(modal => modalObserver.observe(modal, {
+    attributes: true,
+    attributeFilter: ['hidden']
+  }));
+  modals.filter(modal => !modal.hidden).forEach(activateModal);
+}
+
+function closeTopModal() {
+  const modal = topOpenModal();
+  if (!modal) return false;
+  modal.hidden = true;
+  return true;
+}
+
+function trapFocusWithin(container, event) {
+  const focusables = visibleFocusables(container);
+  if (!focusables.length) {
+    event.preventDefault();
+    container.focus?.({ preventScroll: true });
+    return;
+  }
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  const active = document.activeElement;
+  if (event.shiftKey && (active === first || !container.contains(active))) {
+    event.preventDefault();
+    last.focus({ preventScroll: true });
+  } else if (!event.shiftKey && (active === last || !container.contains(active))) {
+    event.preventDefault();
+    first.focus({ preventScroll: true });
+  }
+}
+
+function trapModalFocus(modal, event) {
+  trapFocusWithin(modal, event);
+}
+
 function wireKeyboard() {
   window.addEventListener('keydown', (e) => {
     const k = e.key.toLowerCase();
+    const topModal = topOpenModal();
+    if (topModal) {
+      if (k === 'escape') {
+        e.preventDefault();
+        closeTopModal();
+        return;
+      }
+      if (k === 'tab') trapModalFocus(topModal, e);
+      return;
+    }
+    if (document.querySelector('dialog[open]')) return;
+    if (isMobileSideMode() && mobileSideOpen) {
+      if (k === 'escape') {
+        e.preventDefault();
+        setMobileSideOpen(false);
+        return;
+      }
+      if (k === 'tab') trapFocusWithin($('#sidePane'), e);
+      return;
+    }
+    if (e.defaultPrevented) return;
     if (k === 'escape') {
       hidePop();
       hideSelectionAction();
-      $('#settingsModal').hidden = true;
-      $('#engineModal').hidden = true;
-      closeTaskCenter();
-      $('#vocabExportModal').hidden = true;
-      $('#mindMapModal').hidden = true;
-      closeArticleVocabImport();
-      $('#importModal').hidden = true;
-      clearImportFailure();
       stopFlash();
       stopSpeech();
       if (activeView === 'knowledgeDetail') closeKnowledgeDetail();
       if (S.settings.cmode === 'flash' && activeView === 'cards') renderCards();
       return;
     }
-    if (e.target.matches('input, textarea, select')) return;
+    if (isEditableShortcutTarget(e.target)) return;
     if (['1', '2', '3', '4', '5'].includes(k)) {
       switchView(['reader', 'plan', 'cards', 'knowledge', 'export'][+k - 1]);
     }

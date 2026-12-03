@@ -387,6 +387,9 @@ check('Knowledge detail can launch in-card category verification',
   await page.locator('#revalidationScopeSeg').isHidden());
 await page.locator('#categoryRevalidationModal .modal-head [data-close]').click();
 await page.locator('#btnKnowledgeBack').click();
+if (!(await page.locator('#knowledgeAdvancedFilters').evaluate(el => el.open))) {
+  await page.locator('#knowledgeAdvancedFilters summary').click();
+}
 await page.locator('#btnRevalidateKnowledgeCategories').click();
 check('Knowledge base exposes a category revalidation modal',
   await page.locator('#categoryRevalidationModal').isVisible() &&
@@ -519,6 +522,7 @@ await page.route('**/api/revalidate-category', route => {
       },
       current: { category: 'background', categories: ['background'], cardType: 'concept' },
       suggested: { category: 'finance', categories: ['finance'], cardType: 'concept' },
+      analysis: '核验补充：ETF 的价值由底层资产净值与二级市场价格共同决定，流动性来自申购赎回和交易机制。',
       categoryReason: '规则核验后属于金融指标。',
       categoryConfidence: 0.96,
       changed: true,
@@ -540,9 +544,12 @@ await page.route('**/api/revalidate-category', route => {
         sourcePolicy: 'research-entry-points-only'
       },
       contentWarnings: [],
-      sources: [{ key: 'sec', title: 'SEC', url: 'https://www.sec.gov/', sourceType: 'registry' }],
-      online: 'registry',
-      verifiedSources: 0
+      sources: [
+        { key: 'sec', title: 'SEC', url: 'https://www.sec.gov/', sourceType: 'registry' },
+        { title: 'ETF pricing research', url: 'https://example.test/etf-pricing', sourceType: 'live', verified: true }
+      ],
+      online: 'verified',
+      verifiedSources: 1
     }]
     })
   });
@@ -560,11 +567,21 @@ check('Current knowledge filters scope the revalidation request',
   revalidationRequest.cards[0]?.articleId === fixture.articleId &&
   revalidationRequest.cards[0]?.id === fixture.cardId,
   JSON.stringify(revalidationRequest));
+await page.evaluate(({ cardId }) => {
+  S.knowledgeDetails[cardId] = {
+    ...(S.knowledgeDetails[cardId] || {}),
+    detail: '旧的详解内容，不应压过核验后的新分析。',
+    generatedAt: Date.now() - 60000
+  };
+  save();
+}, fixture);
 await page.locator('#btnApplyCategoryRevalidation').click();
 const applied = await page.evaluate(({ articleId, cardId }) => ({
   override: S.knowledgeOverrides?.[articleId]?.[cardId] || null,
   category: ARTICLES.find(article => article.id === articleId)?.knowledge
     .find(card => card.id === cardId)?.category,
+  verification: ARTICLES.find(article => article.id === articleId)?.knowledge
+    .find(card => card.id === cardId)?.verification || null,
   backups: S.knowledgeRevalidationBackups?.length || 0
 }), fixture);
 check('Category revalidation applies and persists a classified override',
@@ -573,14 +590,201 @@ check('Category revalidation applies and persists a classified override',
   applied.category === 'finance' &&
   applied.backups === 1,
   JSON.stringify(applied));
-await page.locator('#btnUndoCategoryRevalidation').click();
+check('Category revalidation persists searched evidence, sources and analysis with the classification',
+  applied.verification?.analysis === '核验补充：ETF 的价值由底层资产净值与二级市场价格共同决定，流动性来自申购赎回和交易机制。' &&
+  applied.verification?.sources?.some(source => source.url === 'https://example.test/etf-pricing') &&
+  applied.verification?.evidence?.main?.some(item => item.text.includes('ETF 跟踪净值与市价')) &&
+  applied.verification?.verifiedAt > 0,
+  JSON.stringify(applied.verification));
+await page.locator('#categoryRevalidationModal .modal-head [data-close]').click();
+await page.evaluate(cardId => openKnowledgeDetail(cardId), fixture.cardId);
+const verifiedDetailText = await page.locator('#knowledgeDetailContent').innerText();
+check('Knowledge detail prioritizes the latest revalidation analysis and sources',
+  verifiedDetailText.includes('核验补充分析') &&
+  verifiedDetailText.includes('ETF 的价值由底层资产净值与二级市场价格共同决定') &&
+  verifiedDetailText.includes('ETF pricing research') &&
+  verifiedDetailText.includes('ETF 跟踪净值与市价') &&
+  !verifiedDetailText.includes('旧的详解内容'),
+  verifiedDetailText.slice(0, 800));
+let verificationDetailRequest = null;
+await page.route('**/api/knowledge', async route => {
+  verificationDetailRequest = route.request().postDataJSON();
+  await route.fulfill({
+    status: 500,
+    contentType: 'application/json',
+    body: JSON.stringify({ ok: false, error: 'verification detail request captured' })
+  });
+});
+await page.locator('#btnGenerateKnowledgeDetail').click();
+await page.waitForFunction(() => Boolean(document.querySelector('#knowledgeAskStatus')?.textContent));
+check('Refreshing the detail sends the merged verification package as primary context',
+  verificationDetailRequest?.knowledge?.verification?.analysis.includes('ETF 的价值') &&
+  verificationDetailRequest.knowledge.verification.sources.some(source => source.url === 'https://example.test/etf-pricing'),
+  JSON.stringify(verificationDetailRequest?.knowledge?.verification || null));
+await page.unroute('**/api/knowledge');
+await page.evaluate(() => closeKnowledgeDetail());
+await page.evaluate(() => document.querySelector('#btnUndoCategoryRevalidation').click());
 const undone = await page.evaluate(({ articleId, cardId }) => ({
   override: S.knowledgeOverrides?.[articleId]?.[cardId] || null,
+  verification: ARTICLES.find(article => article.id === articleId)?.knowledge
+    .find(card => card.id === cardId)?.verification || null,
   backups: S.knowledgeRevalidationBackups?.length || 0
 }), fixture);
 check('Category revalidation can undo its last applied change',
-  !undone.override && undone.backups === 0,
+  !undone.override && !undone.verification && undone.backups === 0,
   JSON.stringify(undone));
+await page.unroute('**/api/revalidate-category');
+await page.route('**/api/revalidate-category', route => route.fulfill({
+  status: 200,
+  contentType: 'application/json',
+  body: JSON.stringify({
+    ok: true,
+    coverage: [{ key: 'sec', title: 'SEC', scope: '证券监管与披露', url: 'https://www.sec.gov/', kind: 'official' }],
+    results: [{
+      articleId: fixture.articleId,
+      articleTitle: fixture.articleTitle,
+      cardId: fixture.cardId,
+      term: fixture.term,
+      originalContent: {
+        one: 'ETF 的一句话说明。',
+        body: 'ETF 当前正文：通过一级市场申购赎回连接净值与市价。',
+        cases: 'ETF 当前案例。'
+      },
+      current: { category: 'finance', categories: ['finance'], cardType: 'concept' },
+      suggested: { category: 'finance', categories: ['finance'], cardType: 'concept' },
+      analysis: '核验分析：ETF 的价格形成依赖底层资产净值、申购赎回和二级市场流动性。',
+      categoryReason: '分类保持金融层。',
+      categoryConfidence: 0.88,
+      changed: false,
+      recommendation: 'keep',
+      evidence: {
+        main: [{ source: 'body', text: 'ETF 正文说明净值与市价。' }],
+        cross: [],
+        model: [{ source: 'model', text: '模型分析支持金融层。' }],
+        research: [{ sourceIndex: 1, text: 'ETF 定价依赖底层资产。', selected: true }],
+        negative: [],
+        sufficient: true,
+        independentSufficient: true,
+        independent: { votes: 2, sufficient: true },
+        mainReason: '正文解释 ETF 机制。',
+        crossReason: '没有交叉分类。',
+        negativeReason: '',
+        recommendation: 'keep'
+      },
+      contentWarnings: [],
+      sources: [
+        { title: 'SEC ETF', url: 'https://www.sec.gov/etf', sourceType: 'registry' },
+        { title: 'ETF pricing study', url: 'https://example.test/etf-study', sourceType: 'live', verified: true }
+      ],
+      online: 'verified',
+      verifiedSources: 1
+    }]
+  })
+}));
+if (await page.locator('#categoryRevalidationModal').isHidden()) {
+  await page.locator('#btnRevalidateKnowledgeCategories').click();
+}
+await page.locator('#btnRunCategoryRevalidation').click();
+const unchangedPick = page.locator('[data-revalidation-pick]');
+await unchangedPick.waitFor({ state: 'visible' });
+check('Verified evidence can be merged without changing a confirmed category',
+  await unchangedPick.isEnabled() && !(await unchangedPick.isChecked()),
+  JSON.stringify(await page.evaluate(() => ({
+    disabled: document.querySelector('[data-revalidation-pick]')?.disabled,
+    checked: document.querySelector('[data-revalidation-pick]')?.checked
+  }))));
+await unchangedPick.check();
+await page.locator('#btnApplyCategoryRevalidation').click();
+const unchangedMerge = await page.evaluate(({ articleId, cardId }) => {
+  const card = ARTICLES.find(article => article.id === articleId)?.knowledge.find(item => item.id === cardId);
+  return {
+    category: card?.category,
+    verification: card?.verification || null,
+    body: card?.body || ''
+  };
+}, fixture);
+check('Applying an unchanged category still merges the new analysis and sources',
+  unchangedMerge.category === 'finance' &&
+  unchangedMerge.verification?.analysis.includes('ETF 的价格形成') &&
+  unchangedMerge.verification?.sources.some(source => source.url === 'https://example.test/etf-study'),
+  JSON.stringify(unchangedMerge));
+await page.evaluate(() => document.querySelector('#btnUndoCategoryRevalidation').click());
+await page.unroute('**/api/revalidate-category');
+await page.route('**/api/revalidate-category', route => route.fulfill({
+  status: 200,
+  contentType: 'application/json',
+  body: JSON.stringify({
+    ok: true,
+    coverage: [{ key: 'sec', title: 'SEC', scope: '证券监管与披露', url: 'https://www.sec.gov/', kind: 'official' }],
+    results: [{
+      articleId: fixture.articleId,
+      articleTitle: fixture.articleTitle,
+      cardId: fixture.cardId,
+      term: fixture.term,
+      originalContent: {
+        one: 'ETF 旧的一句话。',
+        body: 'ETF 旧正文。',
+        cases: 'ETF 旧案例。'
+      },
+      current: { category: 'background', categories: ['background'], cardType: 'concept' },
+      suggested: { category: 'finance', categories: ['finance'], cardType: 'concept' },
+      analysis: '核验分析：ETF 是金融资产定价与流动性机制的应用。',
+      categoryReason: 'ETF 属于金融资产。',
+      categoryConfidence: 0.96,
+      changed: true,
+      recommendation: 'review',
+      evidence: {
+        main: [{ source: 'body', text: 'ETF 正文与术语不一致。' }],
+        cross: [],
+        model: [],
+        research: [],
+        negative: [],
+        sufficient: true,
+        independentSufficient: true,
+        independent: { votes: 2, sufficient: true },
+        mainReason: '术语属于金融资产。',
+        crossReason: '没有交叉分类。',
+        negativeReason: '',
+        recommendation: 'review'
+      },
+      contentWarnings: ['正文与术语明显错配'],
+      contentFix: {
+        one: 'ETF 是可在交易所买卖的基金份额。',
+        body: 'ETF 通过申购赎回和二级市场交易连接底层资产净值与市场价格。',
+        cases: '核验后的 ETF 案例。',
+        source: 'verified-draft'
+      },
+      sources: [{ title: 'SEC ETF', url: 'https://www.sec.gov/etf', sourceType: 'registry' }],
+      online: 'registry',
+      verifiedSources: 0
+    }]
+  })
+}));
+await page.locator('#btnRunCategoryRevalidation').click();
+const contentPick = page.locator('[data-revalidation-pick]');
+await contentPick.waitFor({ state: 'visible' });
+await contentPick.check();
+await page.locator('#btnApplyCategoryRevalidation').click();
+const autoContentMerge = await page.evaluate(({ articleId, cardId }) => {
+  const card = ARTICLES.find(article => article.id === articleId)?.knowledge.find(item => item.id === cardId);
+  return {
+    one: card?.one,
+    body: card?.body,
+    cases: card?.cases,
+    category: card?.category,
+    verification: card?.verification || null,
+    override: S.knowledgeOverrides?.[articleId]?.[cardId] || null
+  };
+}, fixture);
+check('Confirming a category also merges the verified content fix without a second action',
+  autoContentMerge.category === 'finance' &&
+  autoContentMerge.one === 'ETF 是可在交易所买卖的基金份额。' &&
+  autoContentMerge.body.includes('底层资产净值与市场价格') &&
+  autoContentMerge.cases === '核验后的 ETF 案例。' &&
+  autoContentMerge.verification?.analysis.includes('ETF 是金融资产定价') &&
+  autoContentMerge.override?.contentFixSource === 'verified-draft',
+  JSON.stringify(autoContentMerge));
+await page.evaluate(() => document.querySelector('#btnUndoCategoryRevalidation').click());
 await page.unroute('**/api/revalidate-category');
 await page.route('**/api/revalidate-category', route => route.fulfill({
   status: 200,
@@ -679,7 +883,7 @@ await page.locator('#btnRunCategoryRevalidation').click();
 await page.locator('[data-review-content-fix]').waitFor({ state: 'visible' });
 check('Mismatched content is not selected automatically and offers a review window',
   await page.locator('[data-revalidation-pick]:checked').count() === 0 &&
-  (await page.locator('#revalidationPreview').innerText()).includes('不会自动改写正文') &&
+  (await page.locator('#revalidationPreview').innerText()).includes('应用核验时会一并合并') &&
   (await page.locator('#revalidationPreview').innerText()).includes('对比并合并'));
 await page.locator('[data-review-content-fix]').click();
 check('Suggested card content opens in a separate confirmation window',
@@ -774,7 +978,7 @@ await page.locator('#btnRunCategoryRevalidation').click();
 await page.locator('[data-content-fix-pick]').waitFor({ state: 'visible' });
 check('Content improvement can be selected even when category stays unchanged',
   await page.locator('[data-content-fix-pick]').isEnabled() &&
-  await page.locator('[data-revalidation-pick]').isDisabled(),
+  await page.locator('[data-revalidation-pick]').isEnabled(),
   JSON.stringify(await page.evaluate(() => ({
     content: document.querySelector('[data-content-fix-pick]')?.disabled,
     category: document.querySelector('[data-revalidation-pick]')?.disabled
@@ -835,6 +1039,9 @@ await page.route('**/api/revalidate-category', route => {
   delayedRevalidationRoute = route;
   observeDelayedRevalidation();
 });
+if (!(await page.locator('#knowledgeAdvancedFilters').evaluate(el => el.open))) {
+  await page.locator('#knowledgeAdvancedFilters summary').click();
+}
 await page.locator('#btnRevalidateKnowledgeCategories').click();
 await page.locator('#btnRunCategoryRevalidation').click();
 await delayedRevalidationObserved;
@@ -886,6 +1093,9 @@ await page.waitForFunction(() =>
     task.type === 'knowledge-revalidation' &&
     task.status === 'success' &&
     task.message.includes('核验完成')));
+if (!(await page.locator('#knowledgeAdvancedFilters').evaluate(el => el.open))) {
+  await page.locator('#knowledgeAdvancedFilters summary').click();
+}
 await page.locator('#btnRevalidateKnowledgeCategories').click();
 await page.locator('#revalidationPreview').getByText(delayedCard.term).waitFor({ state: 'visible' });
 const restoredRevalidation = await page.evaluate(() => ({

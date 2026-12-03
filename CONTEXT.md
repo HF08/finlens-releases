@@ -62,7 +62,7 @@ A financial valuation object that also contains a complete transferable calculat
 
 ## Learning focus
 
-The user's chosen emphasis for an article's learning layer: balanced, IELTS, TOEFL, or finance. It changes both selected vocabulary and paragraph analysis; it never rewrites the source text or translation.
+The user's chosen emphasis for an article's learning layer: balanced, CET-4, CET-6, IELTS, TOEFL, or finance. It changes both selected vocabulary and paragraph analysis; it never rewrites the source text or translation.
 
 ## Focus refresh
 

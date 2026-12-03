@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>FinLens · 财经外刊学习工作台</title>
 <link rel="icon" type="image/png" href="src/assets/finlens-icon.png">
-<link rel="stylesheet" href="src/styles.css?v=20261201-content-merge-export-v63">
+<link rel="stylesheet" href="src/styles.css?v=20261202-p1-mobile-v2">
 </head>
 <body>
 
@@ -148,19 +148,19 @@
     </div>
 
     <nav class="nav" id="nav">
-      <button class="nav-item is-active" data-view="reader" aria-current="page">
+      <button class="nav-item is-active" data-view="reader" aria-current="page" aria-label="阅读台">
         <span class="ni-ico"><svg class="ui-icon"><use href="#i-book-open"></use></svg></span><span class="ni-label">阅读台</span><span class="ni-badge" id="navArticles">0</span>
       </button>
-      <button class="nav-item" data-view="plan">
+      <button class="nav-item" data-view="plan" aria-label="学习日历">
         <span class="ni-ico"><svg class="ui-icon"><use href="#i-calendar-days"></use></svg></span><span class="ni-label">学习日历</span>
       </button>
-      <button class="nav-item" data-view="cards">
+      <button class="nav-item" data-view="cards" aria-label="词汇复习">
         <span class="ni-ico"><svg class="ui-icon"><use href="#i-layers"></use></svg></span><span class="ni-label">词汇复习</span><span class="ni-badge" id="navDue">0</span>
       </button>
-      <button class="nav-item" data-view="knowledge">
+      <button class="nav-item" data-view="knowledge" aria-label="知识库">
         <span class="ni-ico"><svg class="ui-icon"><use href="#i-library"></use></svg></span><span class="ni-label">知识库</span><span class="ni-badge" id="navKnowledge">0</span>
       </button>
-      <button class="nav-item" data-view="export">
+      <button class="nav-item" data-view="export" aria-label="产出与归档">
         <span class="ni-ico"><svg class="ui-icon"><use href="#i-archive"></use></svg></span><span class="ni-label">产出归档</span>
       </button>
     </nav>
@@ -283,27 +283,35 @@
               <button data-mode="immersion">沉浸</button>
               </div>
             </div>
-            <div class="tb-group">
-              <span class="tb-label">译文</span>
-              <div class="seg seg-sm" id="zhSeg">
-                <button data-zh="on">对照</button>
-                <button data-zh="hover">悬停</button>
-                <button data-zh="off" class="on">关闭</button>
+            <details class="display-tools" id="displayTools">
+              <summary aria-label="打开显示与标注设置"><svg class="ui-icon"><use href="#i-sliders"></use></svg><span>显示</span></summary>
+              <div class="display-tools-panel">
+                <div class="display-tools-group">
+                  <span class="tb-label">译文</span>
+                  <div class="seg seg-sm" id="zhSeg">
+                    <button data-zh="on">对照</button>
+                    <button data-zh="hover">悬停</button>
+                    <button data-zh="off" class="on">关闭</button>
+                  </div>
+                </div>
+                <div class="tb-group tb-toggles">
+                  <button class="tgl" id="tglVocab" title="标注生词"><svg class="ui-icon"><use href="#i-highlighter"></use></svg><span>词汇</span></button>
+                  <button class="tgl" id="tglKnow" title="标注金融术语"><svg class="ui-icon"><use href="#i-tag"></use></svg><span>术语</span></button>
+                  <button class="tgl" id="btnTts" title="朗读当前文章"><svg class="ui-icon"><use href="#i-volume-2"></use></svg><span>朗读</span></button>
+                </div>
+                <div class="display-tools-group">
+                  <span class="tb-label">字号</span>
+                  <button class="icon-btn sm" id="fontMinus" title="减小字号" aria-label="减小字号"><svg class="ui-icon"><use href="#i-minus"></use></svg></button>
+                  <button class="icon-btn sm" id="fontPlus" title="增大字号" aria-label="增大字号"><svg class="ui-icon"><use href="#i-plus"></use></svg></button>
+                </div>
               </div>
-            </div>
-            <div class="tb-group tb-toggles">
-              <button class="tgl" id="tglVocab" title="标注生词"><svg class="ui-icon"><use href="#i-highlighter"></use></svg><span>词汇</span></button>
-              <button class="tgl" id="tglKnow" title="标注金融术语"><svg class="ui-icon"><use href="#i-tag"></use></svg><span>术语</span></button>
-              <button class="tgl" id="btnTts" title="朗读当前文章"><svg class="ui-icon"><use href="#i-volume-2"></use></svg><span>朗读</span></button>
-              <audio id="ttsAudio" controls preload="none" hidden></audio>
-            </div>
+            </details>
             <div class="tb-group tb-right">
               <button class="icon-btn sm tool-action" id="btnDone" title="完成阅读后标记为已学习" disabled><svg class="ui-icon"><use href="#i-check"></use></svg><span>标记已学习</span></button>
               <button class="icon-btn sm tool-action" id="btnReviewArticle" title="开始复习当前文章" hidden><svg class="ui-icon"><use href="#i-rotate"></use></svg><span>继续复习</span></button>
-              <button class="icon-btn sm" id="btnSideToggle" title="显示或隐藏右侧栏" aria-label="显示或隐藏右侧栏"><svg class="ui-icon"><use href="#i-panel-right"></use></svg></button>
-              <button class="icon-btn sm" id="fontMinus" title="减小字号" aria-label="减小字号"><svg class="ui-icon"><use href="#i-minus"></use></svg></button>
-              <button class="icon-btn sm" id="fontPlus" title="增大字号" aria-label="增大字号"><svg class="ui-icon"><use href="#i-plus"></use></svg></button>
+              <button class="icon-btn sm" id="btnSideToggle" title="显示或隐藏右侧栏" aria-label="显示或隐藏右侧栏" aria-controls="sidePane" aria-expanded="true"><svg class="ui-icon"><use href="#i-panel-right"></use></svg></button>
             </div>
+            <audio id="ttsAudio" controls preload="none" hidden></audio>
           </div>
 
           <div class="doc-scroll" id="docScroll">
@@ -314,7 +322,11 @@
         </section>
 
         <!-- 右栏 -->
-        <aside class="side-pane">
+        <aside class="side-pane" id="sidePane" aria-label="阅读辅助栏">
+          <div class="side-mobile-head">
+            <b>阅读辅助</b>
+            <button class="side-close" id="btnSideClose" type="button" aria-label="关闭阅读辅助栏"><span aria-hidden="true">✕</span></button>
+          </div>
           <div class="side-tabs" id="sideTabs">
             <button class="on" data-tab="vocab">词汇 <i id="sideVocabN">0</i></button>
             <button data-tab="know">知识 <i id="sideKnowN">0</i></button>
@@ -324,6 +336,7 @@
           </div>
           <div class="side-body" id="sideBody"></div>
         </aside>
+        <button class="side-scrim" id="sideScrim" type="button" aria-label="关闭阅读辅助栏" hidden></button>
 
       </div>
     </section>
@@ -384,8 +397,10 @@
               <p>四类活动分别计数，独立纵轴</p>
             </div>
             <div class="plan-chart-key">
-              <span><i class="article"></i>文章</span>
-              <span><i class="word"></i>单词</span>
+              <span><i class="article-read"></i>文章精读</span>
+              <span><i class="article-review"></i>文章复习</span>
+              <span><i class="word-learned"></i>新学单词</span>
+              <span><i class="word-reviewed"></i>复习单词</span>
             </div>
           </div>
           <div class="activity-chart" id="learningActivityBars"></div>
@@ -444,13 +459,22 @@
               <button data-kcat="background">背景层</button>
               <button data-kcat="method">分析方法</button>
             </div>
-            <button class="mini-btn" id="btnRevalidateKnowledgeCategories" type="button"><svg class="ui-icon"><use href="#i-badge-check"></use></svg><span>核验分类</span></button>
-            <div class="seg" id="kbTopicSeg"></div>
-          </div>
-          <div class="kb-toolbar-row kb-toolbar-secondary">
-            <select class="sel" id="kbArticleFilter" aria-label="按文章筛选知识卡">
-              <option value="all">全部文章</option>
-            </select>
+            <details class="filter-disclosure" id="knowledgeAdvancedFilters">
+              <summary><svg class="ui-icon"><use href="#i-sliders"></use></svg><span>更多筛选</span></summary>
+              <div class="filter-disclosure-panel">
+                <div class="filter-disclosure-field">
+                  <span class="tb-label">主题</span>
+                  <div class="seg" id="kbTopicSeg"></div>
+                </div>
+                <div class="filter-disclosure-field">
+                  <span class="tb-label">文章</span>
+                  <select class="sel" id="kbArticleFilter" aria-label="按文章筛选知识卡">
+                    <option value="all">全部文章</option>
+                  </select>
+                </div>
+                <button class="mini-btn" id="btnRevalidateKnowledgeCategories" type="button"><svg class="ui-icon"><use href="#i-badge-check"></use></svg><span>核验分类</span></button>
+              </div>
+            </details>
           </div>
         </div>
         <div class="kb-grid" id="kbGrid"></div>
@@ -608,7 +632,12 @@
           <div class="export-readiness" id="exportReadiness"></div>
         </header>
 
-        <div class="export-workbench">
+        <div class="export-tabs" id="exportTabs" role="tablist" aria-label="产出页面">
+          <button id="exportTabCreate" type="button" role="tab" data-export-tab="create" aria-selected="true" aria-controls="exportCreatePanel">制作讲义</button>
+          <button id="exportTabArchive" type="button" role="tab" data-export-tab="archive" aria-selected="false" aria-controls="exportArchivePanel">归档与统计</button>
+        </div>
+
+        <div class="export-workbench" id="exportCreatePanel" role="tabpanel" aria-labelledby="exportTabCreate">
           <section class="export-section export-materials">
             <div class="export-section-head">
               <div>
@@ -661,7 +690,7 @@
             </div>
             <h3 class="export-analysis-heading">精读解析选段</h3>
             <div class="export-analysis-summary" id="exportAnalysisSummary"></div>
-            <div class="export-actions">
+            <div class="export-actions" id="exportActionBar">
               <button class="btn primary" id="btnExportPdf" type="button"><svg class="ui-icon"><use href="#i-download"></use></svg><span>下载 PDF 讲义</span></button>
               <button class="btn" id="btnExportMd" type="button"><svg class="ui-icon"><use href="#i-file-text"></use></svg><span>下载 Markdown</span></button>
               <button class="btn ghost" id="btnExportJson" type="button"><svg class="ui-icon"><use href="#i-save"></use></svg><span>保存学习日志</span></button>
@@ -672,7 +701,7 @@
           </section>
         </div>
 
-        <section class="export-archive">
+        <section class="export-archive" id="exportArchivePanel" role="tabpanel" aria-labelledby="exportTabArchive" hidden>
           <div class="export-section-head">
             <div>
               <h2>归档记录</h2>
@@ -743,15 +772,18 @@
         </div>
         <div class="set-row">
           <label>词汇与解析侧重</label>
-          <select class="sel" id="setVocabFocus">
-            <option value="balanced">通用财经词汇</option>
-            <option value="ielts">IELTS 学术词汇</option>
-            <option value="toefl">TOEFL 学术词汇</option>
-            <option value="finance">金融术语优先</option>
-          </select>
+          <div class="inline-actions vocab-focus-actions">
+            <select class="sel" id="setVocabFocus">
+              <option value="balanced">通用财经词汇</option>
+              <option value="ielts">IELTS 学术词汇</option>
+              <option value="toefl">TOEFL 学术词汇</option>
+              <option value="finance">金融术语优先</option>
+            </select>
+            <button class="mini-btn" id="btnPreviewVocabFocusSettings" type="button">预览当前文章影响</button>
+          </div>
         </div>
-        <p class="hint">切换侧重会同步更新当前文章的词汇标注与精读解析：IELTS/TOEFL 更强调句法、搭配、改写和推荐表达，金融侧重更强调术语机制、估值与风险推理。原文、译文、知识卡、用户标注和问答记录保持不变；内置文章与导入文章均适用。简略模式只显示音标、词性和中文释义；详细模式增加英文释义、词形转换与例句。</p>
-        <p class="hint" id="vocabFocusStatus"></p>
+        <p class="hint" id="vocabFocusStatus" data-state="ready">选择侧重后先保存为默认值，再通过“预览当前文章影响”确认是否应用。</p>
+        <p class="hint">IELTS/TOEFL 更强调句法、搭配、改写和推荐表达，金融侧重更强调术语机制、估值与风险推理。原文、译文、知识卡、用户标注和问答记录保持不变。简略模式只显示音标、词性和中文释义；详细模式增加英文释义、词形转换与例句。</p>
       </section>
 
       <section class="set-sec">
@@ -826,71 +858,87 @@
     </div>
     <div class="modal-scroll">
       <section class="set-sec">
-        <h4>模型连接</h4>
-        <p class="hint">支持 OpenAI 兼容接口。密钥只保存在本机浏览器，并由本机服务转发，不会写入备份文件。</p>
-        <div class="set-row"><label>接口地址</label><input type="text" id="setBaseUrl" placeholder="https://api.openai.com/v1"></div>
-        <div class="set-row"><label>API Key</label><input type="password" id="setApiKey" placeholder="sk-...（仅存本机浏览器）"></div>
-        <div class="set-row">
-          <label>模型</label>
-          <div class="model-row">
-            <input type="text" id="setModel" placeholder="模型名称">
-            <select class="sel" id="modelList" aria-label="已拉取模型"><option value="">先拉取模型</option></select>
+        <div class="engine-connection-head">
+          <div>
+            <h4>连接 AI 服务</h4>
+            <p class="hint">连接模型后可生成翻译、词汇与精读解析；未连接时仍可阅读本地文章和词典。</p>
           </div>
+          <span class="engine-connection-status" id="engineConnectionSummary">当前：离线可用</span>
         </div>
-        <div class="inline-actions">
-          <button class="mini-btn" id="btnFetchModels">拉取模型列表</button>
-          <button class="mini-btn" id="btnTestModel">真实连接测试</button>
-          <button class="mini-btn" id="btnPing">检查本地服务</button>
-          <span class="test-out" id="modelStatus">未测试</span>
-          <span class="test-out" id="pingOut"></span>
-        </div>
-      </section>
 
-      <section class="set-sec">
-        <h4>从 CC Switch 导入</h4>
-        <p class="hint">只读取本机 CC Switch 中具备 OpenAI 兼容地址和密钥的配置，不修改 CC Switch 数据。</p>
-        <div class="set-row">
-          <label>配置来源</label>
-          <select class="sel" id="ccSwitchProviders"><option value="">点击读取本机配置</option></select>
-        </div>
-        <div class="inline-actions">
-          <button class="mini-btn" id="btnLoadCcSwitch">读取 CC Switch</button>
-          <button class="mini-btn" id="btnImportCcSwitch">导入所选配置</button>
-          <span class="test-out" id="ccSwitchStatus">未读取</span>
-        </div>
-      </section>
+        <details class="advanced-config" id="engineAdvancedConfig">
+          <summary>高级连接配置</summary>
+          <div class="advanced-config-body">
+            <p class="hint">支持 OpenAI 兼容接口。密钥只保存在本机浏览器，并由本机服务转发，不会写入备份文件。</p>
+            <div class="set-row"><label>接口地址</label><input type="text" id="setBaseUrl" placeholder="https://api.openai.com/v1"></div>
+            <div class="set-row"><label>API Key</label><input type="password" id="setApiKey" placeholder="sk-...（仅存本机浏览器）"></div>
+            <div class="set-row">
+              <label>模型</label>
+              <div class="model-row">
+                <input type="text" id="setModel" placeholder="模型名称">
+                <select class="sel" id="modelList" aria-label="已拉取模型"><option value="">先拉取模型</option></select>
+              </div>
+            </div>
+            <div class="inline-actions">
+              <button class="mini-btn" id="btnFetchModels">拉取模型列表</button>
+              <button class="mini-btn" id="btnTestModel">真实连接测试</button>
+              <button class="mini-btn" id="btnPing">检查本地服务</button>
+              <span class="test-out" id="modelStatus">未测试</span>
+              <span class="test-out" id="pingOut"></span>
+            </div>
 
-      <section class="set-sec">
-        <h4>词典来源</h4>
-        <p class="hint">ECDICT 提供完整离线释义；Merriam-Webster Learner’s 为可选在线权威校验，仅在主动查词时请求，结果不写入备份或本地持久缓存。Oxford / Collins 需要单独授权，当前不默认启用。</p>
-        <div class="set-row">
-          <label>韦氏 API Key</label>
-          <input type="password" id="setMwApiKey" placeholder="可选，仅存本机浏览器">
-        </div>
-        <p class="hint">免费 Key 受非商业使用、每日额度和参考作品数量限制。可在
-          <a href="https://dictionaryapi.com/products/api-learners-dictionary" target="_blank" rel="noopener">Merriam-Webster Developer Center</a>
-          申请。</p>
-      </section>
+            <div class="advanced-subsection">
+              <h4>从 CC Switch 导入</h4>
+              <p class="hint">只读取本机 CC Switch 中具备 OpenAI 兼容地址和密钥的配置，不修改 CC Switch 数据。</p>
+              <div class="set-row">
+                <label>配置来源</label>
+                <select class="sel" id="ccSwitchProviders"><option value="">点击读取本机配置</option></select>
+              </div>
+              <div class="inline-actions">
+                <button class="mini-btn" id="btnLoadCcSwitch">读取 CC Switch</button>
+                <button class="mini-btn" id="btnImportCcSwitch">导入所选配置</button>
+                <span class="test-out" id="ccSwitchStatus">未读取</span>
+              </div>
+            </div>
+          </div>
+        </details>
 
-      <section class="set-sec">
-        <h4>朗读引擎</h4>
-        <div class="set-row">
-          <label>模式</label>
-          <select class="sel" id="setTtsEngine">
-            <option value="edge">Edge 在线语音（无需密钥）</option>
-            <option value="browser">浏览器本地语音</option>
-            <option value="openai">OpenAI 兼容语音接口</option>
-          </select>
-        </div>
-        <div class="set-row">
-          <label>语音模型</label>
-          <input type="text" id="setTtsModel" placeholder="gpt-4o-mini-tts">
-        </div>
-        <div class="set-row">
-          <label>音色</label>
-          <input type="text" id="setTtsVoice" placeholder="en-US-AriaNeural / alloy">
-        </div>
-        <p class="hint">Edge 音色示例：en-US-AriaNeural、en-US-GuyNeural。OpenAI 兼容音色示例：alloy、nova。</p>
+        <details class="advanced-config" id="engineDictionaryAudio">
+          <summary>词典与朗读</summary>
+          <div class="advanced-config-body">
+            <div class="advanced-subsection">
+              <h4>词典来源</h4>
+              <p class="hint">ECDICT 提供完整离线释义；Merriam-Webster Learner’s 为可选在线权威校验，仅在主动查词时请求，结果不写入备份或本地持久缓存。Oxford / Collins 需要单独授权，当前不默认启用。</p>
+              <div class="set-row">
+                <label>韦氏 API Key</label>
+                <input type="password" id="setMwApiKey" placeholder="可选，仅存本机浏览器">
+              </div>
+              <p class="hint">免费 Key 受非商业使用、每日额度和参考作品数量限制。可在
+                <a href="https://dictionaryapi.com/products/api-learners-dictionary" target="_blank" rel="noopener">Merriam-Webster Developer Center</a>
+                申请。</p>
+            </div>
+            <div class="advanced-subsection">
+              <h4>朗读引擎</h4>
+              <div class="set-row">
+                <label>模式</label>
+                <select class="sel" id="setTtsEngine">
+                  <option value="edge">Edge 在线语音（无需密钥）</option>
+                  <option value="browser">浏览器本地语音</option>
+                  <option value="openai">OpenAI 兼容语音接口</option>
+                </select>
+              </div>
+              <div class="set-row">
+                <label>语音模型</label>
+                <input type="text" id="setTtsModel" placeholder="gpt-4o-mini-tts">
+              </div>
+              <div class="set-row">
+                <label>音色</label>
+                <input type="text" id="setTtsVoice" placeholder="en-US-AriaNeural / alloy">
+              </div>
+              <p class="hint">Edge 音色示例：en-US-AriaNeural、en-US-GuyNeural。OpenAI 兼容音色示例：alloy、nova。</p>
+            </div>
+          </div>
+        </details>
       </section>
 
     </div>
@@ -1209,6 +1257,41 @@
   </div>
 </div>
 
+<!-- 帮助面板 -->
+<dialog class="help-dialog" id="helpDialog" aria-labelledby="helpTitle">
+  <div class="help-dialog-head">
+    <div>
+      <span class="label">快捷参考</span>
+      <h3 id="helpTitle">FinLens 使用帮助</h3>
+    </div>
+    <button class="icon-btn" id="btnCloseHelp" type="button" aria-label="关闭帮助">✕</button>
+  </div>
+  <div class="help-dialog-body">
+    <section>
+      <h4>快捷键</h4>
+      <dl class="help-shortcuts">
+        <div><dt>1–5</dt><dd>切换阅读、日历、词汇、知识库和产出视图</dd></div>
+        <div><dt>T</dt><dd>切换译文显示方式</dd></div>
+        <div><dt>M</dt><dd>切换原文、精读和沉浸模式</dd></div>
+        <div><dt>V</dt><dd>显示或隐藏词汇标注</dd></div>
+        <div><dt>K</dt><dd>显示或隐藏金融术语</dd></div>
+        <div><dt>Enter / Space</dt><dd>在词汇卡片中翻面</dd></div>
+        <div><dt>← / ↓ / →</dt><dd>卡片翻面后评分为忘记、模糊、记住了</dd></div>
+        <div><dt>Esc</dt><dd>关闭当前浮层或退出闪现模式</dd></div>
+      </dl>
+    </section>
+    <section>
+      <h4>常见任务</h4>
+      <ul class="help-task-list">
+        <li><b>阅读文章</b><span>从左侧选择文章，在“显示”中调整译文、标注和字号。</span></li>
+        <li><b>复习词汇</b><span>进入词汇复习，选择待学习、待复习或全部词汇。</span></li>
+        <li><b>查看知识</b><span>知识库先按四类知识筛选，更多主题与文章条件在“更多筛选”。</span></li>
+        <li><b>导出讲义</b><span>在产出页选择文章与内容，下载 PDF 或 Markdown；历史记录在“归档与统计”。</span></li>
+      </ul>
+    </section>
+  </div>
+</dialog>
+
 <!-- 释义浮层 -->
 <div class="popover" id="popover" hidden></div>
 <div class="selection-toolbar" id="selectionToolbar" role="toolbar" aria-label="所选文字操作" hidden>
@@ -1223,6 +1306,6 @@
 <script src="data/verified-knowledge-corrections.js"></script>
 <script src="src/learning-events.js"></script>
 <script src="src/task-center.js"></script>
-<script src="src/app.js?v=20261201-new-words-tooltip-v64"></script>
+<script src="src/app.js?v=20261202-p1-mobile-v2"></script>
 </body>
 </html>

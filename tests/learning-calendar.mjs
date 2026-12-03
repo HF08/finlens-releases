@@ -129,7 +129,10 @@ try {
   assert.equal(await page.locator('#learningActiveRateChart svg').count(), 1);
   assert.equal(await page.locator('#learningActiveRateChart .active-rate-point').count(), 30);
   assert.ok(await page.locator('#learningActiveRateChart .active-rate-target').count() >= 1);
-  await page.locator('#learningActivityBars .activity-bar').last().hover();
+  const lastActivityBar = page.locator('#learningActivityBars .activity-bar').last();
+  await lastActivityBar.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(120);
+  await lastActivityBar.hover();
   await page.locator('#chartHoverTip').waitFor({ state: 'visible' });
   const barTip = await page.locator('#chartHoverTip').innerText();
   assert.match(barTip, /文章精读|文章复习|新学单词|复习单词/);

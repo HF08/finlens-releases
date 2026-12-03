@@ -87,6 +87,7 @@ ok('术语可联动展开知识卡', (await page.locator('.kcard.open').count())
 await page.screenshot({ path: `${OUT}/03-knowledge-inline.png` });
 
 /* 5. 模式切换 */
+if (!(await page.locator('#displayTools').evaluate(el => el.open))) await page.locator('#displayTools summary').click();
 await page.locator('#zhSeg button[data-zh="off"]').click();
 await page.waitForTimeout(150);
 ok('译文关闭生效', !(await page.locator('.para-zh').first().isVisible()));
@@ -95,6 +96,7 @@ await page.waitForTimeout(200);
 ok('原文模式隐藏辅助解析', !(await page.locator('.para-note').first().isVisible()));
 await page.screenshot({ path: `${OUT}/04-original-mode.png` });
 await page.locator('#modeSeg button[data-mode="intensive"]').click();
+if (!(await page.locator('#displayTools').evaluate(el => el.open))) await page.locator('#displayTools summary').click();
 await page.locator('#zhSeg button[data-zh="on"]').click();
 
 /* 6. 标记已读 */
@@ -201,6 +203,7 @@ await page.locator('button[data-open-engine]').first().click();
 await page.waitForTimeout(300);
 ok('引擎面板打开', await page.locator('#engineModal').isVisible());
 await page.screenshot({ path: `${OUT}/09-settings.png` });
+await page.locator('#engineAdvancedConfig summary').click();
 await page.locator('#btnPing').click();
 await page.waitForTimeout(700);
 const pingTxt = await page.locator('#pingOut').innerText();
@@ -406,6 +409,7 @@ await regression(async (p) => {
 
 await regression(async (p) => {
   await p.locator('[data-open-engine]').first().click();
+  await p.locator('#engineAdvancedConfig summary').click();
   await p.locator('#setApiKey').focus();
   await p.keyboard.press('Escape');
   ok('Escape closes engine settings from an input', !(await p.locator('#engineModal').isVisible()));
@@ -419,6 +423,7 @@ await regression(async (p) => {
 
 await regression(async (p) => {
   await p.locator('[data-open-engine]').first().click();
+  await p.locator('#engineAdvancedConfig summary').click();
   await p.fill('#setApiKey', 'browser-side-key');
   await p.locator('#setApiKey').press('Tab');
   await p.locator('#btnPing').click();
@@ -536,6 +541,7 @@ const isolated = async (fn) => {
 };
 
 await isolated(async (p) => {
+  if (!(await p.locator('#displayTools').evaluate(el => el.open))) await p.locator('#displayTools summary').click();
   await p.locator('#tglVocab').click();
   await p.locator('[data-open-learning]').first().click();
   const brief = p.locator('#setVocabDetail button[data-detail="brief"]');
@@ -562,6 +568,7 @@ await isolated(async (p) => {
   await p.selectOption('#setVocabFocus', 'ielts');
   await p.locator('#settingsModal [data-close]').last().click();
   await p.locator('[data-open-engine]').first().click();
+  await p.locator('#engineAdvancedConfig summary').click();
   await p.fill('#setBaseUrl', MOCK_API + '/v1');
   await p.locator('#setBaseUrl').press('Tab');
   await p.fill('#setModel', 'mock-finance-model');

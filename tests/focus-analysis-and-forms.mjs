@@ -209,7 +209,13 @@ try {
   });
   await page.locator('[data-open-learning]').first().click();
   await page.selectOption('#setVocabFocus', 'ielts');
-  await page.locator('#settingsModal .modal-head [data-close]').click();
+  await page.locator('#btnPreviewVocabFocusSettings').click();
+  await page.locator('#vocabManageModal').waitFor({ state: 'visible' });
+  await page.locator('#btnPreviewVocabFocus').click();
+  await page.locator('#btnApplyVocabFocus').waitFor({ state: 'visible', timeout: 15000 });
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#btnApplyVocabFocus').click();
+  await page.locator('#vocabManageModal .modal-head [data-close]').click();
   await page.waitForFunction(() => {
     const override = JSON.parse(localStorage.getItem('finlens.v1') || '{}').vocabOverrides?.['focus-fixture'];
     return override?.focus === 'ielts' && override?.analyses?.length === 1;
@@ -255,10 +261,11 @@ try {
     JSON.stringify(JSON.parse(localStorage.getItem('finlens.v1') || '{}').vocabOverrides?.['focus-fixture']));
   await page.locator('[data-open-learning]').first().click();
   await page.selectOption('#setVocabFocus', 'toefl');
-  await page.locator('#settingsModal .modal-head [data-close]').click();
+  await page.locator('#btnPreviewVocabFocusSettings').click();
+  await page.locator('#vocabManageModal').waitFor({ state: 'visible' });
+  await page.locator('#btnPreviewVocabFocus').click();
   await page.waitForFunction(
-    () => document.querySelector('#vocabFocusStatus')?.textContent.includes('解析') ||
-      document.querySelector('#vocabFocusStatus')?.textContent.includes('失败'),
+    () => document.querySelector('#vocabFocusManageStatus')?.textContent.includes('失败'),
     null,
     { timeout: 10000 }
   );

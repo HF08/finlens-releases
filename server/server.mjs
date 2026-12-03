@@ -672,6 +672,14 @@ const KNOWLEDGE_CASE_RULES = `案例字段（cases）规则：
 5. 数字必须带单位、期间和口径，区分百分比与百分点、水平与增速、存量与流量、名义与实际；涉及会计、法律或监管时说明准则、法域或生效时间。
 6. 案例不参与 category 判断。即使案例跨到金融、法律或技术领域，术语主分类仍由 term、one 和 body 的主解释对象决定。`;
 
+const KNOWLEDGE_CARD_STYLE_RULES = `知识卡写作规则：
+1. 保持严谨。去除防御性表达不等于降低严谨性：事实、证据、逻辑链条、必要边界和推测标识必须保留。直接解释术语本体、机制、事实与适用边界；删除“仅供参考”“不构成建议”等不提供信息的声明、自我辩解和防御性铺陈，不要为了显得谨慎而重复否定或声明局限。
+2. 不堆叠模糊限定。只有证据确实不确定时，使用一次与不确定性相称的限定；明确区分事实、推断和预测。
+3. 除纠正常见误解或确有反向论证需要外，优先正面陈述，少用“不是……而是……”句式。
+4. 限制条件只在有证据或逻辑支撑时保留；措辞强度与证据强度一致，不夸大也不弱化。
+5. 输出结果应明确、清晰、有逻辑、专业并符合事实；必要边界简洁说明即可。
+6. 输出前按以上标准自查，但不得输出自查过程或自查说明。`;
+
 function buildPrompt({ title, paragraphs, vocabFocus, sourceKind, sourceTitle, originalEnglishTitle }) {
   const focus = {
     balanced: '通用财经英语，兼顾表达与金融概念',
@@ -714,7 +722,8 @@ ${titleRule}
    - mechanism：传导机制、因果路径或制度运行逻辑；应列出条件和逻辑步骤。机制本身不等于分析方法，不能因为存在机制说明或 methodSteps 就把 category 改成 method。
    - method：可重复的分析方法、分析模型或判断框架；应列出可执行步骤、输入输出、假设和适用边界。仅有一个 model 名称不足以判为 method。
    每张卡包含 term / en / category / categories / categoryReason / categoryConfidence / cardType / classificationReason / one（一句话讲透）/ body（机制解释 100-180 字）/ cases（可核验案例或明确标注的示例计算；没有可靠材料时留空）/ scenarios（出现场景数组）/ indicators（指标数组，每项含 name、meaning、importance）/ methodSteps / related / match。
-   ${KNOWLEDGE_CASE_RULES}
+    ${KNOWLEDGE_CASE_RULES}
+    ${KNOWLEDGE_CARD_STYLE_RULES}
    match 只允许填写原文中与 term 或 en 可互换的等价表达、缩写、词形变体或完整中文译名，不得填写人物、机构、公司、产品、国家、项目或其他上下文实体；例如卡片讲 Lean formal verification 时不能把 OpenAI 写入 match。
 6. 难度 level 取 B2 / C1 / C2；topic 取 policy|markets|corporate|fintech|em|commodity|other 之一；若都不贴切则用 other，并给出 suggestedTag 建议标签。
 
@@ -749,6 +758,7 @@ function buildCompactPrompt(title, paragraph, vocabFocus = 'balanced', options =
 exam 只能使用 IELTS / TOEFL / FINANCE，可多选。
 match 不得填写公司、机构、人物、产品、国家或项目等上下文实体。
 ${KNOWLEDGE_CASE_RULES}
+${KNOWLEDGE_CARD_STYLE_RULES}
 即使内容质量一般，也必须返回 vocab 和 knowledge；不确定时返回最相关的 1 个词汇和 1 张知识卡。
 ${titleRule}
 
@@ -1827,6 +1837,9 @@ function normalizeMindMap(value, fallback = {}) {
     return {
       label,
       kind: MIND_MAP_KINDS.has(input.kind) ? input.kind : depth === 1 ? 'thesis' : 'detail',
+      role: cleanMindMapLabel(input.role || input.function || '', 30),
+      reasoning: cleanMindMapLabel(input.reasoning || input.reason || '', 220),
+      evidence: cleanMindMapLabel(input.evidence || input.support || '', 220),
       sourceParagraphs: normalizeMindMapSourceParagraphs(
         input.sourceParagraphs || input.paragraphs || input.paragraph
       ),
@@ -1835,9 +1848,19 @@ function normalizeMindMap(value, fallback = {}) {
   };
   const root = walk(source.root || source, 1);
   if (!root) throw new Error('思维导图缺少有效根节点');
+  const contextInput = source.context && typeof source.context === 'object'
+    ? source.context
+    : { label: source.context };
+  const contextLabel = cleanMindMapLabel(contextInput.label || contextInput.summary || '', 220);
   return {
     title: cleanMindMapLabel(source.title || fallback.title || '文章思维导图', 120),
     summary: cleanMindMapLabel(source.summary || fallback.summary || '', 300),
+    context: contextLabel ? {
+      label: contextLabel,
+      sourceParagraphs: normalizeMindMapSourceParagraphs(
+        contextInput.sourceParagraphs || contextInput.paragraphs || contextInput.paragraph
+      )
+    } : null,
     root,
     nodeCount,
     generatedAt: Date.now()
@@ -1850,14 +1873,15 @@ function buildMindMapPrompt({ title, paragraphs }) {
 
 要求：
 1. 根节点是文章的中心论点或核心问题，kind 使用 thesis。
-2. 一级分支优先按文章论证结构拆成 2-5 个分论点，kind 使用 argument。
-3. 证据、数据、案例放入 evidence；结论、影响或行动含义放入 implication；必要的解释放入 detail。
-4. 每个节点 label 不超过 60 个中文字符；children 最多 6 个。
-5. 每个节点尽量给出 sourceParagraphs，填写对应正文段落编号，使用 1 开始的整数数组。
-6. 总节点数不得超过 40，树深度不得超过 4。
+2. context 写文章提出议题的背景或触发事件，只保留一句，sourceParagraphs 标注对应段落。
+3. 一级分支优先按文章论证结构拆成 2-5 个分论点，kind 使用 argument。每个一级分支的 role 写短功能名，例如“检验目标”“解释机制”“反方让步”“财政代价”；reasoning 写一句推理；evidence 写最关键的数据、案例或原文证据。
+4. 更深层证据、数据、案例放入 evidence；结论、影响或行动含义放入 implication；必要的解释放入 detail。
+5. 每个节点 label 不超过 60 个中文字符；role 不超过 12 个中文字符；reasoning 和 evidence 各不超过 100 个中文字符；children 最多 6 个。
+6. 每个节点尽量给出 sourceParagraphs，填写对应正文段落编号，使用 1 开始的整数数组。
+7. 总节点数不得超过 40，树深度不得超过 4。
 
 JSON 结构：
-{"title":"文章标题","summary":"一句话概括导图结构","root":{"label":"中心论点","kind":"thesis","sourceParagraphs":[1],"children":[{"label":"分论点","kind":"argument","sourceParagraphs":[1,2],"children":[{"label":"证据或结论","kind":"evidence","sourceParagraphs":[2],"children":[]}]}]}}
+{"title":"文章标题","summary":"一句话概括全文结论","context":{"label":"文章为何提出这个议题","sourceParagraphs":[1]},"root":{"label":"中心论点","kind":"thesis","sourceParagraphs":[1],"children":[{"label":"分论点","kind":"argument","role":"检验目标","reasoning":"这一分论点如何推进中心判断","evidence":"最关键的数据或案例","sourceParagraphs":[2],"children":[{"label":"补充证据或结论","kind":"evidence","sourceParagraphs":[2],"children":[]}]}]}}
 
 标题：${title || '(unknown)'}
 正文：
@@ -2180,6 +2204,7 @@ async function suggestContentFix(card, warnings, requestBody = {}) {
 {"one":"一句话解释","body":"100-180字专业解释","cases":"一个可核验案例；没有则空字符串"}
 必须满足：定义准确；区分本体、机制和方法；不编造统计数字；不把相邻概念写成同义词。
 ${KNOWLEDGE_CASE_RULES}
+${KNOWLEDGE_CARD_STYLE_RULES}
 问题提示：${warnings.join('；')}
 术语：${card.term || ''}
 英文：${card.en || ''}
@@ -2412,6 +2437,7 @@ async function analyzeCategoryWithResearch(card, research, requestBody = {}) {
       category: '',
       categories: [],
       confidence: 0,
+      analysis: '',
       reason: '',
       evidenceSourceIndexes: []
     };
@@ -2427,7 +2453,7 @@ async function analyzeCategoryWithResearch(card, research, requestBody = {}) {
 不得读取、推测或引用卡片正文；卡片正文不是你的证据来源。
 
 输出严格 JSON：
-{"category":"finance|background|method","categories":["finance"],"confidence":0.0,"reason":"分类理由","evidenceSourceIndexes":[1,2]}
+{"category":"finance|background|method","categories":["finance"],"confidence":0.0,"analysis":"基于检索摘要的 2-4 句专业解释","reason":"分类理由","evidenceSourceIndexes":[1,2]}
 
 规则：
 1. 主解释对象是货币、信用、金融资产/合约、金融机构、融资、资本、估值、保险、投资组合、风险定价或金融市场机制时，主分类为 finance。
@@ -2435,6 +2461,7 @@ async function analyzeCategoryWithResearch(card, research, requestBody = {}) {
 3. 具有可复现的输入、步骤、输出和边界的分析程序才是 method。
 4. 检索摘要不足时降低 confidence，并在 reason 中明确证据不足；不得编造来源。
 5. evidenceSourceIndexes 只填写实际支持结论的来源序号。
+6. analysis 直接解释术语的定义、机制或判断边界，只使用检索摘要能够支持的内容；不讨论分类器如何工作。
 
 术语：${card.en || card.term || ''}
 中文：${card.term || ''}
@@ -2448,6 +2475,7 @@ ${sourceText}`);
         category: '',
         categories: [],
         confidence: 0,
+        analysis: String(result?.analysis || result?.reason || '').slice(0, 1200),
         reason: String(result?.reason || '').slice(0, 600),
         evidenceSourceIndexes: []
       };
@@ -2463,6 +2491,7 @@ ${sourceText}`);
       category,
       categories,
       confidence: Math.max(0.1, Math.min(0.99, Number(result.confidence) || 0.6)),
+      analysis: String(result.analysis || result.reason || '').trim().slice(0, 1200),
       reason: String(result.reason || '').trim().slice(0, 600),
       evidenceSourceIndexes: (Array.isArray(result.evidenceSourceIndexes) ? result.evidenceSourceIndexes : [])
         .map(Number)
@@ -2476,6 +2505,7 @@ ${sourceText}`);
       category: '',
       categories: [],
       confidence: 0,
+      analysis: '',
       reason: '',
       evidenceSourceIndexes: []
     };
@@ -2515,8 +2545,9 @@ async function revalidateKnowledgeCategories(cards, online = true, requestBody =
     if (modelAnalysis.status === 'success') {
       evidence.model = [{
         source: 'model',
-        text: `模型分析：${modelAnalysis.reason}`
+        text: `模型分析：${modelAnalysis.analysis || modelAnalysis.reason}`
       }];
+      evidence.independentAnalysis = modelAnalysis.analysis;
       evidence.modelCategory = modelAnalysis.category;
       evidence.modelCategories = modelAnalysis.categories;
       evidence.modelConfidence = modelAnalysis.confidence;
@@ -2597,6 +2628,7 @@ async function revalidateKnowledgeCategories(cards, online = true, requestBody =
         categories: suggestedCategories,
         cardType: inferKnowledgeType({ ...card, category: suggestedCategory })
       },
+      analysis: modelAnalysis.status === 'success' ? modelAnalysis.analysis : '',
       categoryReason: classification.reason,
       categoryConfidence,
       changed,
@@ -2665,6 +2697,12 @@ async function generateKnowledgeDetail(body) {
   const category = categoryClassification.category;
   const typeHint = inferKnowledgeType(knowledge);
   const research = await researchKnowledgeSources(knowledge, body.researchOnline !== false);
+  const verification = knowledge.verification || {};
+  const verificationContext = verification.analysis || verification.evidence || verification.sources
+    ? `核验补充分析：${String(verification.analysis || '').slice(0, 1200)}
+核验证据：${JSON.stringify(verification.evidence || {}).slice(0, 4000)}
+核验来源：${JSON.stringify(verification.sources || []).slice(0, 2400)}`
+    : '核验补充分析：无';
   const prompt = `你是严谨的财经英语导师。请扩展下面这张知识卡，输出严格 JSON。
 要求：
 1. 先判断 cardType：
@@ -2680,7 +2718,9 @@ async function generateKnowledgeDetail(body) {
 7. methodSteps：method 或 mechanism 类给出 2-5 个可执行步骤；否则可为空数组。
 8. sources：只允许使用下方 researchEvidence 中实际存在的来源；不得新增 URL、报告标题或作者。
 9. authorityKey：只能从 fed|imf|bis|ecb|sec 中选择最相关的一手权威来源。
-10. caution：指出容易混淆、证据不足或适用边界。
+10. caution：仅在存在实质混淆、证据不足或适用边界时填写，使用简洁的事实性语言；没有实质边界则留空。
+11. 如果存在核验补充，必须以核验分析和已验证来源为主，整合当前说明；旧解释不得覆盖新的证据、分析或边界。
+${KNOWLEDGE_CARD_STYLE_RULES}
 输出结构：
 {"cardType":"concept|phenomenon|mechanism|method","classificationReason":"","detail":"","mechanism":"","examples":[""],"scenarios":[""],"indicators":[{"name":"","meaning":"","importance":""}],"caseStudies":[{"title":"","date":"","location":"","description":"","mechanism":"","impact":"","sourceTitle":""}],"sources":[{"title":"","author":"","description":"","url":"","kind":"official|book|paper|news"}],"methodSteps":[""],"authorityKey":"fed","caution":""}
 要求：
@@ -2696,6 +2736,7 @@ async function generateKnowledgeDetail(body) {
 英文：${knowledge.en || ''}
 一句话解释：${knowledge.one || ''}
 当前说明：${knowledge.body || ''}
+${verificationContext}
 联网核验状态：${research.status}（${research.verifiedSources} 条已验证来源）
 researchEvidence：${JSON.stringify(research.sources || [])}
 文章标题：${title || '(unknown)'}
@@ -3963,6 +4004,7 @@ export async function startFinLensServer(options = {}) {
 
 export {
   VOCAB_FOCUS_GUIDE,
+  KNOWLEDGE_CARD_STYLE_RULES,
   buildPrompt,
   buildCompactPrompt,
   buildVocabularyPrompt,

@@ -247,6 +247,7 @@ try {
   await page.goto(BASE, { waitUntil: 'networkidle' });
 
   await page.locator('[data-open-engine]').first().click();
+  await page.locator('#engineDictionaryAudio summary').click();
   const mwKeyInput = page.locator('#setMwApiKey');
   check('Engine settings expose a Merriam-Webster key field',
     await mwKeyInput.count() === 1);

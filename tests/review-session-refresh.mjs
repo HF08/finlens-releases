@@ -176,6 +176,72 @@ try {
     };
   });
 
+  const midRoundAddition = await page.evaluate(() => {
+    const oldArticle = ARTICLES[0];
+    const oldVocab = oldArticle.vocab[0];
+    const newArticle = ARTICLES.find(article =>
+      article.vocab.some(item =>
+        normalizeVocabularyWord(item.w) !== normalizeVocabularyWord(oldVocab.w)));
+    const newVocab = newArticle.vocab.find(item =>
+      normalizeVocabularyWord(item.w) !== normalizeVocabularyWord(oldVocab.w));
+    const oldId = wordKey(oldArticle.id, oldVocab.w);
+    const newId = wordKey(newArticle.id, newVocab.w);
+    const now = Date.now();
+
+    S.words = {
+      [oldId]: {
+        box: 1,
+        due: now + DAY_MS,
+        right: 1,
+        wrong: 0,
+        seen: 2,
+        added: now - DAY_MS,
+        learnedAt: now - DAY_MS,
+        lastReviewedAt: now - DAY_MS,
+        lastScore: 2,
+        reviewEligible: true
+      }
+    };
+    S.reviewSessions = {};
+    S.settings.deck = 'all';
+    S.settings.vocabFilter = 'all';
+    S.settings.cmode = 'flip';
+    save();
+    resetCardRuntime();
+    renderCards();
+    const beforeAddition = document.querySelector('#cardsStage .fc-word')?.textContent || '';
+
+    S.words[newId] = {
+      box: 0,
+      due: 0,
+      right: 0,
+      wrong: 0,
+      seen: 1,
+      added: now,
+      learnedAt: 0,
+      reviewEligible: false
+    };
+    save();
+    resetCardRuntime();
+    renderCards();
+    const storedSession = S.reviewSessions[reviewSessionKey('flip')];
+
+    return {
+      oldWord: oldVocab.w,
+      newWord: newVocab.w,
+      beforeAddition,
+      cardAfterAddition: document.querySelector('#cardsStage .fc-word')?.textContent || '',
+      storedQueueKeys: storedSession?.keys || [],
+      storedDeckKeys: storedSession?.deckKeys || [],
+      currentDeckKeys: deckList().map(entry => entry.key),
+      newWordState: S.words[newId]
+    };
+  });
+  await page.locator('#cardModeSeg button[data-cmode="quiz"]').click();
+  const quizAfterAddition = await page.locator('.fc-word').innerText();
+  await page.locator('#cardModeSeg button[data-cmode="flip"]').click();
+  const cardAfterModeSwitch = await page.locator('.fc-word').innerText();
+
   assert.deepEqual({
     newCompleted: /本轮完成/.test(newRound.completedText),
     newCount: newRound.newCount,
@@ -184,7 +250,11 @@ try {
     dueCount: dueRound.dueCount,
     dueCardMatches: dueRound.expectedWords.includes(dueRound.cardWord),
     repeatedDueCount: repeatedDueRound.dueCount,
-    repeatedDueCardMatches: repeatedDueRound.cardWord === repeatedDueRound.expectedWord
+    repeatedDueCardMatches: repeatedDueRound.cardWord === repeatedDueRound.expectedWord,
+    initialLearnedCard: midRoundAddition.beforeAddition === midRoundAddition.oldWord,
+    quizShowsAddedWord: quizAfterAddition === midRoundAddition.newWord,
+    cardRefreshesAfterAddition: midRoundAddition.cardAfterAddition === midRoundAddition.newWord,
+    cardStillRefreshesAfterModeSwitch: cardAfterModeSwitch === midRoundAddition.newWord
   }, {
     newCompleted: true,
     newCount: '1',
@@ -193,8 +263,12 @@ try {
     dueCount: '2',
     dueCardMatches: true,
     repeatedDueCount: '1',
-    repeatedDueCardMatches: true
-  }, JSON.stringify({ newRound, dueRound, repeatedDueRound }));
+    repeatedDueCardMatches: true,
+    initialLearnedCard: true,
+    quizShowsAddedWord: true,
+    cardRefreshesAfterAddition: true,
+    cardStillRefreshesAfterModeSwitch: true
+  }, JSON.stringify({ newRound, dueRound, repeatedDueRound, midRoundAddition, quizAfterAddition, cardAfterModeSwitch }));
   console.log('Review session refresh passed');
 } finally {
   if (browser) await browser.close();

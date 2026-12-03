@@ -23,6 +23,10 @@ const prompt = buildMindMapPrompt({
 assert.match(prompt, /中心论点/);
 assert.match(prompt, /分论点/);
 assert.match(prompt, /段落编号/);
+assert.match(prompt, /role/);
+assert.match(prompt, /reasoning/);
+assert.match(prompt, /evidence/);
+assert.match(prompt, /context/);
 
 const longChildren = Array.from({ length: 50 }, (_, index) => ({
   label: `Node ${index}`,
@@ -60,6 +64,10 @@ const modelServer = http.createServer((request, response) => {
           content: JSON.stringify({
             title: 'Bond market pressure',
             summary: 'Fiscal supply raises term premium and tightens conditions.',
+            context: {
+              label: 'Heavy issuance meets cautious investors',
+              sourceParagraphs: [1]
+            },
             root: {
               label: 'Higher fiscal supply raises term premium',
               kind: 'thesis',
@@ -68,6 +76,9 @@ const modelServer = http.createServer((request, response) => {
                 {
                   label: 'More long-dated supply',
                   kind: 'argument',
+                  role: 'Supply test',
+                  reasoning: 'More duration must be absorbed by investors.',
+                  evidence: 'Auction sizes increased.',
                   sourceParagraphs: [1],
                   children: [
                     { label: 'Investors require compensation', kind: 'evidence', sourceParagraphs: [2] }
@@ -76,6 +87,9 @@ const modelServer = http.createServer((request, response) => {
                 {
                   label: 'Tighter financial conditions',
                   kind: 'implication',
+                  role: 'Policy effect',
+                  reasoning: 'Higher yields raise borrowing costs.',
+                  evidence: 'Credit spreads widened.',
                   sourceParagraphs: [3],
                   children: []
                 }
@@ -113,10 +127,23 @@ try {
 
   await page.locator('#btnMindMap').click();
   await page.locator('#mindMapModal').waitFor({ state: 'visible', timeout: 10000 });
+  await page.waitForFunction(
+    () => document.querySelector('#mindMapCanvas')?.innerText.includes('Higher fiscal supply'),
+    null,
+    { timeout: 10000 }
+  );
   const mapText = await page.locator('#mindMapCanvas').innerText();
   assert.match(mapText, /Higher fiscal supply/);
   assert.match(mapText, /Tighter financial conditions/);
   assert.ok(modelRequests >= 1);
+  const storedSchema = await page.evaluate(id => {
+    const state = JSON.parse(localStorage.getItem('finlens.v1') || '{}');
+    return state.mindMaps?.[id];
+  }, articleId);
+  assert.equal(storedSchema.context.label, 'Heavy issuance meets cautious investors');
+  assert.equal(storedSchema.root.children[0].role, 'Supply test');
+  assert.equal(storedSchema.root.children[0].reasoning, 'More duration must be absorbed by investors.');
+  assert.equal(storedSchema.root.children[0].evidence, 'Auction sizes increased.');
   await page.locator('.mind-node-box[data-kind="argument"]').first().focus();
   await page.locator('#mindMapHover').waitFor({ state: 'visible' });
   const hoverText = await page.locator('#mindMapHover').innerText();
