@@ -604,8 +604,20 @@ check('Knowledge detail prioritizes the latest revalidation analysis and sources
   verifiedDetailText.includes('ETF 的价值由底层资产净值与二级市场价格共同决定') &&
   verifiedDetailText.includes('ETF pricing research') &&
   verifiedDetailText.includes('ETF 跟踪净值与市价') &&
+  !verifiedDetailText.includes('当前解释基于文章、知识卡与已提供的权威来源') &&
   !verifiedDetailText.includes('旧的详解内容'),
   verifiedDetailText.slice(0, 800));
+const emptyVerificationText = await page.evaluate(() => {
+  const original = activeKnowledge?.verification;
+  if (activeKnowledge) activeKnowledge.verification = { ...original, analysis: '', reason: '' };
+  renderKnowledgeDetail();
+  const text = document.querySelector('#knowledgeDetailContent')?.textContent || '';
+  if (activeKnowledge) activeKnowledge.verification = original;
+  renderKnowledgeDetail();
+  return text;
+});
+check('Knowledge verification omits an empty analysis placeholder',
+  !emptyVerificationText.includes('本次核验没有返回新的分析文本'));
 let verificationDetailRequest = null;
 await page.route('**/api/knowledge', async route => {
   verificationDetailRequest = route.request().postDataJSON();

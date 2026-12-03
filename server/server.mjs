@@ -673,12 +673,56 @@ const KNOWLEDGE_CASE_RULES = `案例字段（cases）规则：
 6. 案例不参与 category 判断。即使案例跨到金融、法律或技术领域，术语主分类仍由 term、one 和 body 的主解释对象决定。`;
 
 const KNOWLEDGE_CARD_STYLE_RULES = `知识卡写作规则：
-1. 保持严谨。去除防御性表达不等于降低严谨性：事实、证据、逻辑链条、必要边界和推测标识必须保留。直接解释术语本体、机制、事实与适用边界；删除“仅供参考”“不构成建议”等不提供信息的声明、自我辩解和防御性铺陈，不要为了显得谨慎而重复否定或声明局限。
-2. 不堆叠模糊限定。只有证据确实不确定时，使用一次与不确定性相称的限定；明确区分事实、推断和预测。
-3. 除纠正常见误解或确有反向论证需要外，优先正面陈述，少用“不是……而是……”句式。
-4. 限制条件只在有证据或逻辑支撑时保留；措辞强度与证据强度一致，不夸大也不弱化。
-5. 输出结果应明确、清晰、有逻辑、专业并符合事实；必要边界简洁说明即可。
-6. 输出前按以上标准自查，但不得输出自查过程或自查说明。`;
+1. 保持严谨。去除防御性表达不等于降低严谨性：事实、证据、逻辑链条、必要边界和推测标识必须保留。直接解释术语本体、机制、事实与适用边界；不要用免责声明、自我辩解或谨慎口吻代替分析。
+2. 信息增量：逐句判断它是否说明了术语本体、作用机制、成立条件、证据来源或结论适用范围。没有增加上述信息的句子删除；不要只替换同义免责词。
+3. 边界具体性：保留“在什么条件下，影响哪一部分判断”的限制。能说明具体条件、作用对象和影响方向时保留；只能笼统表示“不完全、可能不同、需结合实际”时删除或改写成具体条件。
+4. 判断影响：删掉一句话后，如果读者对事实、推断、预测或结论强度的理解不会改变，这句话通常没有信息量，应删除。
+5. 证据相称：事实使用确定表述；推断使用一次与证据强度相称的限定；预测说明依据。不得连续堆叠“可能、或许、不一定、需结合”等模糊限定，也不得为了谨慎而弱化已由证据支持的结论。
+6. 避免重复：同一结论只保留一次必要边界。来源、口径或适用条件已经写在正文时，不在结尾重复通用声明。
+7. 正面表达：先写有证据支持的正面结论，再补充具体例外或边界；“不是……而是……”只在纠正真实误解或确有反向论证需要时使用。
+8. 禁止过程自述：不写“本解释基于……”“本次分析认为……”“仅供参考”等说明模型工作过程的句子。需要交代来源时，直接写来源名称及其支持的具体内容。
+9. 输出结果应明确、清晰、有逻辑、专业并符合事实；必要边界简洁说明即可。
+10. 输出前按以上标准自查，但不得输出自查过程或自查说明。`;
+
+function cleanKnowledgeNarrative(value) {
+  const source = String(value ?? '').replace(/\r\n?/g, '\n').trim();
+  if (!source) return '';
+  const sentences = source.split(/(?<=[。！？!?])|(?<=\.)(?=\s)|\n+/u);
+  const cleaned = [];
+  for (const raw of sentences) {
+    let sentence = raw.trim();
+    if (!sentence) continue;
+    sentence = sentence.replace(
+      /^(?:本次|当前)(?:分析|解释|回答|说明)(?:认为|表明|显示)[，,:：]\s*/u,
+      ''
+    );
+    const bare = sentence.replace(/[。！？!?]\s*$/u, '').trim();
+    const genericDeclaration = /^(?:本|该|以上)?(?:解释|分析|回答|说明|内容)?(?:仅|只)?(?:基于|依据|参考)(?:当前|现有|已有)?(?:资料|材料|信息|来源)(?:[，,；;]\s*(?:具体|实际)(?:情况|判断)(?:可能|会)?(?:有所)?不同)?$/u.test(bare) ||
+      /^(?:本|该|以上)?(?:解释|分析|回答|说明|内容)?(?:仅|只)?(?:供)?(?:参考|学习参考)(?:使用)?$/u.test(bare) ||
+      /^不构成(?:任何)?(?:投资|交易|法律|税务|会计|财务|专业)?建议$/u.test(bare) ||
+      /^不作为(?:任何)?(?:决策|投资|交易|专业)?依据$/u.test(bare) ||
+      /^(?:具体|实际)(?:情况|判断)(?:可能|会)?(?:有所)?不同$/u.test(bare) ||
+      /^(?:请|应|需(?:要)?)?(?:结合|根据)(?:实际情况|实际判断|具体情况|具体情境|专业意见)(?:进行)?(?:判断|处理)?$/u.test(bare);
+    if (genericDeclaration) continue;
+    sentence = sentence.replace(
+      /(?:[，,；;]\s*)?(?:仅供参考|不构成(?:任何)?(?:投资|交易|法律|税务|会计|财务|专业)?建议|不作为(?:任何)?(?:决策|投资|交易|专业)?依据)(?:[，,；;])?/gu,
+      ''
+    );
+    sentence = sentence
+      .replace(/\s+/g, ' ')
+      .replace(/\s+([，。；：！？,.!?;:])/gu, '$1')
+      .replace(/([。！？!?])\1+/gu, '$1')
+      .replace(/^[，,；;。\s]+/u, '')
+      .trim();
+    if (sentence) cleaned.push(sentence);
+  }
+  let result = '';
+  for (const sentence of cleaned) {
+    if (result && /[.!?]$/u.test(result) && /^[A-Za-z0-9]/u.test(sentence)) result += ' ';
+    result += sentence;
+  }
+  return result.trim();
+}
 
 function buildPrompt({ title, paragraphs, vocabFocus, sourceKind, sourceTitle, originalEnglishTitle }) {
   const focus = {
@@ -1624,17 +1668,20 @@ function enrichKnowledgeCard(card) {
     ...card,
     category,
     categories: classification.categories,
-    categoryReason: classification.reason,
+    categoryReason: cleanKnowledgeNarrative(classification.reason),
     categoryConfidence: classification.confidence,
     cardType,
-    classificationReason: String(card.classificationReason || ''),
-    scenarios: Array.isArray(card.scenarios) ? card.scenarios.map(String) : [],
+    one: cleanKnowledgeNarrative(card.one),
+    body: cleanKnowledgeNarrative(card.body),
+    cases: cleanKnowledgeNarrative(card.cases),
+    classificationReason: cleanKnowledgeNarrative(card.classificationReason),
+    scenarios: Array.isArray(card.scenarios) ? card.scenarios.map(cleanKnowledgeNarrative).filter(Boolean) : [],
     indicators: Array.isArray(card.indicators) ? card.indicators.map(item => ({
-      name: String(item?.name || ''),
-      meaning: String(item?.meaning || ''),
-      importance: String(item?.importance || '')
+      name: cleanKnowledgeNarrative(item?.name),
+      meaning: cleanKnowledgeNarrative(item?.meaning),
+      importance: cleanKnowledgeNarrative(item?.importance)
     })).filter(item => item.name) : [],
-    methodSteps: Array.isArray(card.methodSteps) ? card.methodSteps.map(String) : [],
+    methodSteps: Array.isArray(card.methodSteps) ? card.methodSteps.map(cleanKnowledgeNarrative).filter(Boolean) : [],
     suggestedTag: String(card.suggestedTag || ''),
     authority: {
       source: authority.title,
@@ -2212,10 +2259,13 @@ ${KNOWLEDGE_CARD_STYLE_RULES}
 当前正文：${card.body || ''}
 当前案例：${card.cases || ''}`);
     if (!result?.one || !result?.body) return null;
+    const one = cleanKnowledgeNarrative(result.one);
+    const body = cleanKnowledgeNarrative(result.body);
+    if (!one || !body) return null;
     return {
-      one: String(result.one).trim(),
-      body: String(result.body).trim(),
-      cases: String(result.cases || '').trim(),
+      one,
+      body,
+      cases: cleanKnowledgeNarrative(result.cases),
       source: 'model-draft'
     };
   } catch {
@@ -2462,6 +2512,7 @@ async function analyzeCategoryWithResearch(card, research, requestBody = {}) {
 4. 检索摘要不足时降低 confidence，并在 reason 中明确证据不足；不得编造来源。
 5. evidenceSourceIndexes 只填写实际支持结论的来源序号。
 6. analysis 直接解释术语的定义、机制或判断边界，只使用检索摘要能够支持的内容；不讨论分类器如何工作。
+${KNOWLEDGE_CARD_STYLE_RULES}
 
 术语：${card.en || card.term || ''}
 中文：${card.term || ''}
@@ -2475,8 +2526,8 @@ ${sourceText}`);
         category: '',
         categories: [],
         confidence: 0,
-        analysis: String(result?.analysis || result?.reason || '').slice(0, 1200),
-        reason: String(result?.reason || '').slice(0, 600),
+        analysis: cleanKnowledgeNarrative(result?.analysis || result?.reason).slice(0, 1200),
+        reason: cleanKnowledgeNarrative(result?.reason).slice(0, 600),
         evidenceSourceIndexes: []
       };
     }
@@ -2491,8 +2542,8 @@ ${sourceText}`);
       category,
       categories,
       confidence: Math.max(0.1, Math.min(0.99, Number(result.confidence) || 0.6)),
-      analysis: String(result.analysis || result.reason || '').trim().slice(0, 1200),
-      reason: String(result.reason || '').trim().slice(0, 600),
+      analysis: cleanKnowledgeNarrative(result.analysis || result.reason).slice(0, 1200),
+      reason: cleanKnowledgeNarrative(result.reason).slice(0, 600),
       evidenceSourceIndexes: (Array.isArray(result.evidenceSourceIndexes) ? result.evidenceSourceIndexes : [])
         .map(Number)
         .filter(index => Number.isInteger(index) && index >= 1 && index <= sources.length)
@@ -2747,15 +2798,15 @@ ${(paragraphs || []).join('\n').slice(0, 12000)}`;
     AUTHORITY_SOURCES[category === 'method' ? 'bis' : category === 'background' ? 'imf' : 'fed'];
   const normalizeCases = (items) => (Array.isArray(items) ? items : [])
     .map(item => typeof item === 'string'
-      ? { title: '案例', date: '', location: '', description: item, mechanism: '', impact: '', sourceTitle: '' }
+      ? { title: '案例', date: '', location: '', description: cleanKnowledgeNarrative(item), mechanism: '', impact: '', sourceTitle: '' }
       : {
-        title: String(item?.title || '').trim(),
+        title: cleanKnowledgeNarrative(item?.title),
         date: String(item?.date || '').trim(),
         location: String(item?.location || '').trim(),
-        description: String(item?.description || '').trim(),
-        mechanism: String(item?.mechanism || '').trim(),
-        impact: String(item?.impact || '').trim(),
-        sourceTitle: String(item?.sourceTitle || item?.source || '').trim()
+        description: cleanKnowledgeNarrative(item?.description),
+        mechanism: cleanKnowledgeNarrative(item?.mechanism),
+        impact: cleanKnowledgeNarrative(item?.impact),
+        sourceTitle: cleanKnowledgeNarrative(item?.sourceTitle || item?.source)
       })
     .filter(item => item.title || item.description || item.mechanism || item.impact)
     .slice(0, 5);
@@ -2763,9 +2814,9 @@ ${(paragraphs || []).join('\n').slice(0, 12000)}`;
     .map(item => typeof item === 'string'
       ? { name: item, meaning: '', importance: '' }
       : {
-          name: String(item?.name || '').trim(),
-          meaning: String(item?.meaning || '').trim(),
-          importance: String(item?.importance || '').trim()
+          name: cleanKnowledgeNarrative(item?.name),
+          meaning: cleanKnowledgeNarrative(item?.meaning),
+          importance: cleanKnowledgeNarrative(item?.importance)
         })
     .filter(item => item.name)
     .slice(0, 4);
@@ -2776,11 +2827,11 @@ ${(paragraphs || []).join('\n').slice(0, 12000)}`;
     categoryReason: categoryClassification.reason,
     categoryConfidence: categoryClassification.confidence,
     cardType,
-    classificationReason: String(result.classificationReason || '').trim(),
-    detail: String(result.detail || '').trim(),
-    mechanism: String(result.mechanism || '').trim(),
-    examples: Array.isArray(result.examples) ? result.examples.map(String).slice(0, 4) : [],
-    scenarios: Array.isArray(result.scenarios) ? result.scenarios.map(String).slice(0, 4) : [],
+    classificationReason: cleanKnowledgeNarrative(result.classificationReason),
+    detail: cleanKnowledgeNarrative(result.detail),
+    mechanism: cleanKnowledgeNarrative(result.mechanism),
+    examples: Array.isArray(result.examples) ? result.examples.map(cleanKnowledgeNarrative).filter(Boolean).slice(0, 4) : [],
+    scenarios: Array.isArray(result.scenarios) ? result.scenarios.map(cleanKnowledgeNarrative).filter(Boolean).slice(0, 4) : [],
     indicators: normalizeIndicators(result.indicators),
     caseStudies: normalizeCases(result.caseStudies),
     sources: normalizeKnowledgeSources(result.sources, research, category),
@@ -2790,8 +2841,8 @@ ${(paragraphs || []).join('\n').slice(0, 12000)}`;
       fetchedAt: research.fetchedAt,
       error: research.error || ''
     },
-    methodSteps: Array.isArray(result.methodSteps) ? result.methodSteps.map(String).slice(0, 6) : [],
-    caution: String(result.caution || '').trim(),
+    methodSteps: Array.isArray(result.methodSteps) ? result.methodSteps.map(cleanKnowledgeNarrative).filter(Boolean).slice(0, 6) : [],
+    caution: cleanKnowledgeNarrative(result.caution),
     authority: {
       source: source.title,
       description: source.description,
@@ -4005,6 +4056,7 @@ export async function startFinLensServer(options = {}) {
 export {
   VOCAB_FOCUS_GUIDE,
   KNOWLEDGE_CARD_STYLE_RULES,
+  cleanKnowledgeNarrative,
   buildPrompt,
   buildCompactPrompt,
   buildVocabularyPrompt,

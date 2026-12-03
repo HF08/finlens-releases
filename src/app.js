@@ -5890,6 +5890,7 @@ function renderKnowledgeDetail(answer = null, loading = false) {
   const displayedAnswer = answer || savedMessages[savedMessages.length - 1] || null;
   const detail = S.knowledgeDetails[k.id];
   const verification = k.verification || null;
+  const verificationAnalysis = String(verification?.analysis || verification?.reason || '').trim();
   const detailFresh = detail &&
     (!verification?.verifiedAt || Number(detail.generatedAt || 0) >= Number(verification.verifiedAt));
   const activeDetail = detailFresh ? detail : null;
@@ -5942,7 +5943,7 @@ function renderKnowledgeDetail(answer = null, loading = false) {
     </div>
     ${verification ? `<div class="knowledge-detail-section knowledge-verification-detail">
       <h4>核验补充分析</h4>
-      <p>${esc(verification.analysis || verification.reason || '本次核验没有返回新的分析文本。')}</p>
+      ${verificationAnalysis ? `<p>${esc(verificationAnalysis)}</p>` : ''}
       <small>${verification.verifiedAt ? new Date(verification.verifiedAt).toLocaleString('zh-CN') : ''}${verification.confidence ? ` · 置信度 ${Math.round(verification.confidence * 100)}%` : ''}</small>
       ${knowledgeVerificationEvidenceHtml(verification)}
     </div>` : ''}
@@ -6004,14 +6005,14 @@ function renderKnowledgeDetail(answer = null, loading = false) {
     </div>
     <div class="knowledge-detail-section">
       <h4>证据与限制</h4>
-      <p>${esc(activeDetail?.caution || '当前解释基于文章、知识卡与已提供的权威来源；涉及数据和政策判断时应回到原始来源核验。')}</p>
+      ${activeDetail?.caution ? `<p>${esc(activeDetail.caution)}</p>` : ''}
       <p class="knowledge-research-note">${esc(research?.status === 'verified'
-        ? `详解来源联网核验：已取得 ${research.verifiedSources || 0} 条可核验来源；官方目录只用于继续检索，不代表已逐条核验具体报告。`
+        ? `来源核验：取得 ${research.verifiedSources || 0} 条可核验来源。`
         : research?.status === 'disabled'
-          ? '详解来源联网核验：本次未启用联网核验。来源需点击官方入口继续确认。'
+          ? '来源核验：本次未启用联网检索。'
           : research?.status === 'registry'
-            ? '详解来源联网核验：本次使用官方目录入口，未逐条核验具体报告。'
-          : `详解来源联网核验：本次未取得完整结果${research?.error ? `：${research.error}` : '。'}请将解释视为待核验材料。`)}</p>
+            ? '来源核验：当前提供官方目录入口。'
+          : `来源核验：未取得结果${research?.error ? `：${research.error}` : '。'}`)}</p>
     </div>
     <div class="knowledge-detail-section">
       <h4>继续追问这张知识卡</h4>

@@ -1001,7 +1001,7 @@ const contentServer = http.createServer((request, response) => {
         content = {
           cardType: 'phenomenon',
           classificationReason: '期限溢价上升是市场现象，需要通过发行供给、久期承接和风险补偿来解释。',
-          detail: '财政供给增加会提高投资者承接久期的要求，并可能推高期限溢价。',
+          detail: '本解释仅基于现有资料，实际情况可能有所不同。财政供给增加会提高投资者承接久期的要求，并可能推高期限溢价。',
           mechanism: '政府增加长期债券发行后，市场需要更高的期限补偿来吸收新增久期供给，并通过收益率曲线影响融资成本。',
           examples: ['政府扩大长期债券发行时，市场需要更高补偿吸收供给。'],
           scenarios: ['财政赤字扩大且长期国债发行集中增加', '通胀不确定性上升、投资者要求更高风险补偿'],
@@ -1037,7 +1037,7 @@ const contentServer = http.createServer((request, response) => {
           }],
           methodSteps: ['识别财政供给变化', '评估投资者久期承接能力', '观察期限溢价反应'],
           authorityKey: 'imf',
-          caution: '期限溢价还受通胀预期、政策路径和全球避险需求影响。'
+          caution: '本次分析认为，需要结合实际判断。期限溢价还受通胀预期、政策路径和全球避险需求影响。'
         };
       } else {
         content = {
@@ -2517,12 +2517,18 @@ try {
       detailText.includes('现象类') &&
       detailText.includes('出现场景') &&
       detailText.includes('指标') &&
-      detailText.includes('联网核验') &&
+      detailText.includes('来源核验') &&
       detailText.includes('权威书目与来源') &&
       detailText.includes('长期国债供给上升与期限溢价') &&
       detailText.includes('识别财政供给变化') &&
       detailText.includes('International Monetary Fund') &&
-      detailText.includes('Reuters'));
+      detailText.includes('Reuters') &&
+      !detailText.includes('本解释仅基于现有资料') &&
+      !detailText.includes('实际情况可能有所不同') &&
+      !detailText.includes('本次分析认为') &&
+      !detailText.includes('需要结合实际判断') &&
+      detailText.includes('期限溢价还受通胀预期、政策路径和全球避险需求影响'),
+      detailText.slice(0, 1200));
     await page.fill('#knowledgeQuestion', '财政供给如何影响期限溢价？');
     await page.locator('#btnAskKnowledge').click();
     await page.waitForFunction(() => document.querySelector('#knowledgeDetailContent .knowledge-answer'), null, { timeout: 10000 });
