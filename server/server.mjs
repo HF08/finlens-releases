@@ -684,6 +684,15 @@ const KNOWLEDGE_CARD_STYLE_RULES = `知识卡写作规则：
 9. 输出结果应明确、清晰、有逻辑、专业并符合事实；必要边界简洁说明即可。
 10. 输出前按以上标准自查，但不得输出自查过程或自查说明。`;
 
+const KNOWLEDGE_CATEGORY_DECISION_RULES = `领域分类判断标准：
+1. 先识别主要解释对象：判断卡片主要解释的是劳动报酬、就业、家庭实际收入、政府预算、税收分配、市场价格、金融合约、融资安排、估值还是风险转移。模型初始标签和文章主题只是弱提示。
+2. 金融本体：只有主要解释对象本身属于金融资产或负债、金融合约、融资与资本结构、资产定价与估值、信用与违约、保险与风险转移、金融机构或金融基础设施时，才优先归 finance。
+3. 金融后果：实际工资、财政盈余、税收负担等概念可能影响消费、债券供给、利率或资产价格，但金融后果不等于金融本体；主要解释对象仍属于劳动、家庭、财政、税收或实体经济时归 background。
+4. 解释动作：主要在解释如何定价、融资、交易、估值、违约、对冲或转移风险时倾向 finance；主要在解释如何形成、分配、统计、影响就业、物价、生活水平或公共预算时倾向 background。
+5. 反事实检查：去掉金融市场的后果后，如果卡片仍能完整解释术语，归 background；如果核心解释随之消失，归 finance。
+6. 交叉分类必须独立成立：背景概念只有同时存在独立的金融定价、融资或风险转移证据时才交叉 finance，不能仅因出现利率、价格、资金或市场影响就交叉。
+7. 没有明确答案时降低置信度并进入人工确认，不猜测分类。`;
+
 function cleanKnowledgeNarrative(value) {
   const source = String(value ?? '').replace(/\r\n?/g, '\n').trim();
   if (!source) return '';
@@ -747,12 +756,13 @@ ${titleRule}
 3. 为每段提供 analysis：english 包含 longSentence（长难句拆解）、grammar（语法与逻辑关系）、expression（可迁移表达）；finance 包含 term（核心金融概念）、background（背景与机制）、relevance（与本文论点或市场的联系）；focus 包含 label、guidance、recommendations（0-3 条英文推荐表达）。解析侧重为“${analysisFocus.label}”：${analysisFocus.instruction}。中文≤140 字/项。
 4. 词汇侧重：${focus}。挑 10-14 个本段语料中对中文读者最有价值的学习词汇（含金融义项），给出音标、词性、中文释义、英文释义、常见词形 forms、带语法标签的 formChanges，以及 1-3 个同义或近义表达 synonyms；有金融语境的给出例句与例句翻译。formChanges 的 value 必须已经出现在 forms 中，不得编造派生词或搭配；每个词用 exam 数组标注适用的 IELTS / TOEFL / FINANCE，可多选。
 5. 提炼 2-4 张知识卡，并明确 category 与 categories：
+   ${KNOWLEDGE_CATEGORY_DECISION_RULES}
    - 通用判定顺序：先判定卡片的主要解释对象，再判断是否存在完整方法程序，再判断对象是否为金融本体；只有背景对象与金融关系都实质成立时才交叉。模型初始 category 只是弱提示。缺少正面金融本体证据时不保留 finance；缺少完整程序证据时不保留 method；默认归 background。
-   - finance：卡片的主要解释对象必须是货币、信用、金融资产/合约、金融机构、融资与资本结构、资本预算、估值、保险、投资组合、风险转移或金融市场定价，例如 credit spread、term premium、corporate finance、business valuation、payback period、concessional capital、insurance underwriting、portfolio management、risk management、real wages、fiscal surplus。
-   - background：政治、地缘政治、选举、制裁、监管环境、产业政策、产业结构、产业链与供给瓶颈、历史和国际关系；法律、司法、一般技术、军事、网络安全等基础领域也归 background。实体产业行动、基础设施和能源转型是 background，例如 electrification、equipment investment、capital expenditure、grid and storage investment、manufacturing capacity、electricity access、energy security、relative price effect、industrial policy。health equity、health inequality、公共卫生和医疗可及性也归 background；health insurance 和 healthcare finance 属于 finance。equity 单独出现不得判为 finance。unemployment duration、duration of unemployment、long-term unemployment 属于劳动市场 background；modified duration、bond duration、duration gap 才属于 finance。women's health funding gap、health research funding gap、medical research funding gap 属于健康与科研政策 background；corporate financing gap 和 refinancing gap 才属于 finance。funding 单独出现不得判为 finance。bargaining power、bargaining chip、negotiating leverage、谈判筹码、谈判杠杆、谈判力和议价能力属于谈判、组织关系或政策博弈 background；这里 leverage 不是财务杠杆。regulatory risk、compliance risk、legal risk、policy risk、strategic risk、reputational risk 和一般 operational risk 归 background；只有 market risk、credit risk、interest rate risk、liquidity risk、counterparty risk、bank operational risk、regulatory capital risk 等明确金融暴露才归 finance。enterprise risk management、regulatory risk management、compliance risk management 归 method。computing power、drug discovery pipeline、automated labs、autonomous laboratory、AI-for-science stack、research infrastructure 是工具、平台、科研技术或产业流程，归 background。AI agents、autonomous agents、agentic workflow、multi-agent system、AI agent platform 和 multi-agent simulation platform 是软件系统、执行流程或工具环境，归 background。限制高消费、限制消费措施、限制消费令、失信被执行人、可执行资产、可供执行财产、被执行人财产和责任财产属于民事执行、财产查控或失信惩戒制度，归 background；金融影响是法律执行后果。消费趋势、电解质补水趋势、补水需求、饮料品类扩张、品类颠覆、GLP-1 receptor agonist 等药物类别、首席执行官等高级管理角色，以及市场细分、产品差异化、品牌资产、品牌相关性、复购买家率、消费品增长战略和代际营销，属于消费、产业、医药、技术、营销或公司治理背景，不得因文章属于财经媒体而归 finance。战略收购、并购交易、自筹资金和企业融资仍属于 finance。scenario model、forecasting model、risk model、climate model 不能仅凭 model 词尾分类；若只是软件、平台或计算实现，归 background。
+   - finance：卡片的主要解释对象必须是货币、信用、金融资产/合约、金融机构、融资与资本结构、资本预算、估值、保险、投资组合、风险转移或金融市场定价，例如 credit spread、term premium、corporate finance、business valuation、payback period、concessional capital、insurance underwriting、portfolio management 和 risk management。
+   - background：政治、地缘政治、选举、制裁、监管环境、产业政策、产业结构、产业链与供给瓶颈、历史和国际关系；法律、司法、一般技术、军事、网络安全等基础领域也归 background。实体产业行动、基础设施和能源转型是 background，例如 electrification、equipment investment、capital expenditure、grid and storage investment、manufacturing capacity、electricity access、energy security、relative price effect、industrial policy。劳动报酬、就业、家庭实际收入、政府预算、税收分配和通胀预期等经济变量也默认归 background，金融市场价格只是它们的后果或传导环境时不能升级为 finance。health equity、health inequality、公共卫生和医疗可及性也归 background；health insurance 和 healthcare finance 属于 finance。equity 单独出现不得判为 finance。unemployment duration、duration of unemployment、long-term unemployment 属于劳动市场 background；modified duration、bond duration、duration gap 才属于 finance。women's health funding gap、health research funding gap、medical research funding gap 属于健康与科研政策 background；corporate financing gap 和 refinancing gap 才属于 finance。funding 单独出现不得判为 finance。bargaining power、bargaining chip、negotiating leverage、谈判筹码、谈判杠杆、谈判力和议价能力属于谈判、组织关系或政策博弈 background；这里 leverage 不是财务杠杆。regulatory risk、compliance risk、legal risk、policy risk、strategic risk、reputational risk 和一般 operational risk 归 background；只有 market risk、credit risk、interest rate risk、liquidity risk、counterparty risk、bank operational risk、regulatory capital risk 等明确金融暴露才归 finance。enterprise risk management、regulatory risk management、compliance risk management 归 method。computing power、drug discovery pipeline、automated labs、autonomous laboratory、AI-for-science stack、research infrastructure 是工具、平台、科研技术或产业流程，归 background。AI agents、autonomous agents、agentic workflow、multi-agent system、AI agent platform 和 multi-agent simulation platform 是软件系统、执行流程或工具环境，归 background。限制高消费、限制消费措施、限制消费令、失信被执行人、可执行资产、可供执行财产、被执行人财产和责任财产属于民事执行、财产查控或失信惩戒制度，归 background；金融影响是法律执行后果。消费趋势、电解质补水趋势、补水需求、饮料品类扩张、品类颠覆、GLP-1 receptor agonist 等药物类别、首席执行官等高级管理角色，以及市场细分、产品差异化、品牌资产、品牌相关性、复购买家率、消费品增长战略和代际营销，属于消费、产业、医药、技术、营销或公司治理背景，不得因文章属于财经媒体而归 finance。战略收购、并购交易、自筹资金和企业融资仍属于 finance。scenario model、forecasting model、risk model、climate model 不能仅凭 model 词尾分类；若只是软件、平台或计算实现，归 background。
    - 金融边界：不得因为出现 investment、price、return、ratio 或 fund 就判为 finance。设备采购、厂房建设、电网与储能扩容、制造产能、技术采用、供应链、施工、运营和产业行动属于实体投资，默认 background。只有卡片核心讨论融资结构、资本成本、项目融资、贷款担保、资本预算或金融资产定价时才归 finance。相对估值、可比公司估值和估值倍数比较主分类属于 finance；只有同时明确给出可比对象、口径统一、倍数计算、风险检查和适用边界时，才作为“金融 + 方法交叉”，这类交叉不能推广到其他金融概念。airline revenue management 属于价格与收益管理 finance。企业或项目融资另立金融知识卡，不把实体行动本身写成金融概念。
    - 三项新增边界：market correction / 股市修正默认属于 finance，cardType=phenomenon，表示股票、指数或其他金融资产价格从近期高点回撤；若正文实际是房地产、一般商品、产业或库存价格修正且没有金融资产定价关系，回退 background。circular financing / 循环融资只有在投资、采购、云承诺、供应商融资、应收应付或再融资形成可识别资金闭环，并影响现金流、融资缺口、流动性或信用暴露时才归 finance + background；普通商业合作、纯会计循环或没有融资关系的产业活动回退 background，循环信贷和 rollover financing 不等同于 circular financing。capital expenditure / capex 单独出现仍归 background；当主解释对象是 capex 对经营现金流、自由现金流、融资缺口、流动性、偿债能力或资本成本的影响时归 finance + background；若同时给出完整、可复现的现金流比较计算程序，则归 finance + method。不能因出现 capex 就自动归背景，也不能仅凭一句“capex 消耗现金”升级为 method。
-   - 购买力边界：purchasing power / 购买力衡量货币单位可购买的实际商品与服务，并连接名义收入、物价和家庭实际财务能力，默认归 finance、cardType=concept；若卡片完整给出商品篮子、价格数据、支出权重、指数计算和实际值平减程序，则归 finance + method、cardType=method。单纯的生活成本、示威或劳动市场背景不能替代购买力指标本体。
+   - 购买力边界：purchasing power / 购买力衡量货币单位可购买的实际商品与服务，并连接名义收入、物价和家庭实际消费能力，默认归 background、cardType=concept；若卡片完整给出商品篮子、价格数据、支出权重、指数计算和实际值平减程序，则归 background + method、cardType=method。只有主要解释对象转为可交易通胀工具、通胀挂钩债券或市场隐含通胀定价时，才归 finance。
    - method：只接受可识别的分析、计量、估值、检验或决策程序，例如 DCF、scenario analysis、stress testing、event study、VaR、cost-benefit analysis、seasonal adjustment、data surprise analysis、job-growth breadth analysis、incremental vote-margin comparison、stated preference survey、wealth quantile analysis、UPC retail sales tracking、source completeness screening、attribution in reported speech 和 opportunity-cost analysis。不得仅因术语含 framework、model、agent 或 method 就归入 method；regulatory framework、business model、policy framework、legal framework 和 institutional framework 属于 background。scenario model、forecasting model、risk model、agent-based modeling、multi-agent simulation 只有在描述构成完整分析链，并说明分析目的、假设与输入、变换或模拟步骤、输出解释和适用边界时，才归入 method，且 methodSteps 应给出 2-5 个可执行步骤；否则归 background。agent-based modeling 和 multi-agent simulation 是方法候选，不是无条件方法强规则。完整分析程序的中文证据包括核查、比较、计算、排序、汇总、映射、剔除、筛选、判断、验证以及相应输入、输出和口径边界；不能因描述使用中文而漏判。
    - 机制边界：cardType=mechanism 只表示卡片解释因果链、传导路径或制度运行逻辑，不能据此把 category 改成 method。insurance premium financing、premium financing acquisition、acquisition financing 等融资收购安排首先属于 finance；即使有详细传导链和 methodSteps，也只能是 finance + mechanism，不是 method。查封、扣押、冻结、拍卖、变卖和分配流程是执行机制，同样不等于 method。
    - 资产回收边界：recovery rate、recovery amount、loss given default、LGD、不良资产处置、不良资产回收、不良贷款回收、债权回收、现金清收和抵押物处置属于 finance。未限定为不良资产或债权回收的“资产回收”默认归 background，不能仅凭“资产”或“回收”字样归 finance；recovery model、LGD model 也只有在完整程序证据下才归 method。
@@ -802,6 +812,7 @@ function buildCompactPrompt(title, paragraph, vocabFocus = 'balanced', options =
 exam 只能使用 IELTS / TOEFL / FINANCE，可多选。
 match 不得填写公司、机构、人物、产品、国家或项目等上下文实体。
 ${KNOWLEDGE_CASE_RULES}
+${KNOWLEDGE_CATEGORY_DECISION_RULES}
 ${KNOWLEDGE_CARD_STYLE_RULES}
 即使内容质量一般，也必须返回 vocab 和 knowledge；不确定时返回最相关的 1 个词汇和 1 张知识卡。
 ${titleRule}
@@ -1276,9 +1287,9 @@ function classifyKnowledgeCategory(card = {}) {
   }
   if (purchasingPowerPattern.test(term) && hasCompleteMethodProcedure) {
     return {
-      category: 'finance',
-      categories: ['finance', 'method'],
-      reason: '对象首先属于货币购买力与家庭实际收入指标，同时具备完整的价格指数、支出权重和实际值计算程序，金融内容交叉分析方法。',
+      category: 'background',
+      categories: ['background', 'method'],
+      reason: '对象是家庭实际消费能力指标，同时具备完整的价格指数、支出权重和实际值计算程序，经济背景交叉分析方法。',
       confidence: 0.92
     };
   }
@@ -1535,10 +1546,10 @@ function classifyKnowledgeCategory(card = {}) {
   }
   if (purchasingPowerPattern.test(term)) {
     return {
-      category: 'finance',
-      categories: ['finance'],
-      reason: '购买力衡量货币单位能够购买的实际商品与服务，并连接名义收入、物价和家庭实际财务能力，归入金融指标。',
-      confidence: 0.94
+      category: 'background',
+      categories: ['background'],
+      reason: '购买力衡量货币单位能够购买的实际商品与服务，并连接名义收入、物价和家庭实际消费能力；主要解释对象是经济指标而非金融工具。',
+      confidence: 0.93
     };
   }
 
@@ -1621,7 +1632,43 @@ function classifyKnowledgeCategory(card = {}) {
     };
   }
 
-  const financePattern = /\b(interest rate risk|policy rate|credit spread|term premium|risk premium|liquidity|modified duration|macaulay duration|effective duration|bond duration|portfolio duration|duration risk|duration gap|convexity|bond|stock|debt|loan|credit|default|derivative|option|futures?|swap|balance sheet|cash flow|capital adequacy|leverage|bank|banking|central bank|currency|exchange rate|inflation expectations?|inflation risk|yield curve|asset|sovereign risk|country risk|real wages?|wage growth|fiscal surplus|bracket creep|debt-service cost|debt service cost|tax pass-through|tax incidence|tax burden|insurance|health insurance|healthcare finance|health care finance|medical financing|insurance claim|equity financing|equity capital|equity market|equity markets|equity security|equity securities|shareholders.? equity|stockholders.? equity|return on equity|corporate financing gap|refinancing gap|funding liquidity gap|investment fund|hedge fund|mutual fund|pension fund|sovereign wealth fund|private equity|venture capital|fund management|brokerage|financial market|financial instrument|financial risk|market risk|credit risk|liquidity risk|solvency|concessional capital|payback period|cost of capital|loan guarantee|project finance|securitisation tranche|securitization tranche|structured finance|credit facility|capital call|short.selling|short interest|short squeeze|asymmetric payoff)\b/i;
+  const macroEconomicIndicatorPattern = /\b(real wages?|real wage growth|nominal wages?|wage growth|real incomes?|household income|labor share|labour share|purchasing power|fiscal surplus|budget surplus|bracket creep|tax incidence|tax pass-through|tax burden|inflation expectations?|inflation risk)\b|实际工资|实际收入|家庭收入|工资增长|劳动份额|购买力|财政盈余|预算盈余|税档爬升|税负归宿|税收转嫁|税负|通胀预期|通胀风险/i;
+  const marketImpliedInflationPattern = /\b(breakeven inflation|inflation swap|inflation.linked (?:bond|security)|inflation.indexed (?:bond|security)|real yield|treasury inflation.protected securities?|tips|market.implied inflation|inflation compensation)\b|盈亏平衡通胀|通胀互换|通胀挂钩债券|实际收益率|市场隐含通胀/i;
+  const publicDebtServicePattern = /\b(?:government|public|sovereign|treasury|fiscal|municipal)\b[^。；;!?\n]{0,80}\bdebt.service cost\b|\bdebt.service cost\b[^。；;!?\n]{0,80}\b(?:government|public|sovereign|treasury|fiscal|municipal)\b|政府.{0,40}债务(?:利息|偿债)成本|公共债务(?:利息|偿债)成本|财政.{0,40}偿债成本/i;
+  const corporateDebtServicePattern = /\b(?:corporate|company|firm|business|borrower|enterprise)\b[^。；;!?\n]{0,80}\bdebt.service cost\b|\bdebt.service cost\b[^。；;!?\n]{0,80}\b(?:corporate|company|firm|business|borrower|enterprise)\b|企业.{0,40}债务(?:利息|偿债)成本|公司.{0,40}偿债成本/i;
+  if (marketImpliedInflationPattern.test(term)) {
+    return {
+      category: 'finance',
+      categories: ['finance'],
+      reason: '主要解释对象是由金融市场交易、收益率或合约形成的通胀定价与风险转移，属于金融工具或市场指标。',
+      confidence: 0.95
+    };
+  }
+  if (publicDebtServicePattern.test(`${term} ${context}`)) {
+    return {
+      category: 'background',
+      categories: ['background'],
+      reason: '主要解释对象是政府预算、公共债务利息或财政可持续性，金融市场影响只是传导结果。',
+      confidence: 0.92
+    };
+  }
+  if (corporateDebtServicePattern.test(`${term} ${context}`)) {
+    return {
+      category: 'finance',
+      categories: ['finance'],
+      reason: '主要解释对象是企业债务合约的利息与本金成本，并连接现金流、偿债覆盖、信用风险或融资结构。',
+      confidence: 0.94
+    };
+  }
+  if (macroEconomicIndicatorPattern.test(term)) {
+    return {
+      category: 'background',
+      categories: ['background'],
+      reason: '主要解释对象是劳动、家庭收入、财政、税收或通胀预期等经济变量；即使会影响资产价格、利率或政府融资，金融影响不等于金融本体。',
+      confidence: 0.93
+    };
+  }
+  const financePattern = /\b(interest rate risk|policy rate|credit spread|term premium|risk premium|liquidity|modified duration|macaulay duration|effective duration|bond duration|portfolio duration|duration risk|duration gap|convexity|bond|stock|debt|loan|credit|default|derivative|option|futures?|swap|balance sheet|cash flow|capital adequacy|leverage|bank|banking|central bank|currency|exchange rate|yield curve|asset|sovereign risk|country risk|insurance|health insurance|healthcare finance|health care finance|medical financing|insurance claim|equity financing|equity capital|equity market|equity markets|equity security|equity securities|shareholders.? equity|stockholders.? equity|return on equity|corporate financing gap|refinancing gap|funding liquidity gap|investment fund|hedge fund|mutual fund|pension fund|sovereign wealth fund|private equity|venture capital|fund management|brokerage|financial market|financial instrument|financial risk|market risk|credit risk|liquidity risk|solvency|concessional capital|payback period|cost of capital|loan guarantee|project finance|securitisation tranche|securitization tranche|structured finance|credit facility|capital call|short.selling|short interest|short squeeze|asymmetric payoff)\b/i;
   if (financePattern.test(term)) {
     return {
       category: 'finance',
@@ -2512,6 +2559,7 @@ async function analyzeCategoryWithResearch(card, research, requestBody = {}) {
 4. 检索摘要不足时降低 confidence，并在 reason 中明确证据不足；不得编造来源。
 5. evidenceSourceIndexes 只填写实际支持结论的来源序号。
 6. analysis 直接解释术语的定义、机制或判断边界，只使用检索摘要能够支持的内容；不讨论分类器如何工作。
+${KNOWLEDGE_CATEGORY_DECISION_RULES}
 ${KNOWLEDGE_CARD_STYLE_RULES}
 
 术语：${card.en || card.term || ''}

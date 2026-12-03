@@ -233,7 +233,9 @@
 - `market correction` / 股市修正：对象是股票、指数、证券组合或其他金融资产从近期高点回撤时，归 `finance`；若是房地产、一般商品或产业价格修正，且没有金融资产定价关系，归 `background`。
 - `circular financing` / 循环融资：投资、采购、云或算力承诺、供应商融资、应收应付和再融资形成实质资金闭环，并影响现金流、融资或信用暴露时，归 `finance + background`；没有融资关系的商业合作或纯会计循环归 `background`。
 - `capital expenditure` / `capex`：单独描述实体投资或会计分类时归 `background`；主解释对象是 capex 对经营现金流、自由现金流、融资缺口、流动性、偿债能力或资本成本的影响时，归 `finance + background`；只有完整可复现的现金流比较计算程序才归 `finance + method`。
-- `purchasing power` / 购买力：衡量货币单位可购买的实际商品与服务时归 `finance`；若卡片完整说明商品篮子、价格数据、支出权重、指数计算和实际值平减程序，则归 `finance + method`。单纯的社会生活成本或抗议背景不替代购买力指标本体。
+- `purchasing power` / 购买力：主要解释家庭实际消费能力、物价调整或生活水平时归 `background`；若卡片完整说明商品篮子、价格数据、支出权重、指数计算和实际值平减程序，则归 `background + method`。只有主要解释对象转为可交易通胀工具、通胀挂钩债券或市场隐含通胀定价时才归 `finance`。
+- `real wages`、`wage growth`、`real income`、`fiscal surplus`、`tax incidence`、`inflation expectations` 等劳动、家庭收入、财政、税收和通胀预期指标默认归 `background`。这些变量可能影响债券供给、利率、资产价格或政府融资，但金融后果不等于金融本体。
+- `breakeven inflation`、`inflation swap`、通胀挂钩债券等以市场交易、收益率或合约现金流为主要解释对象的指标归 `finance`。
 
 ### 分类重新核验的证据闸门
 

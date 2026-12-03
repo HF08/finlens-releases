@@ -1,5 +1,6 @@
 /* 市场修正、循环融资、资本支出与现金流分类回归。 */
 import { createRequire } from 'node:module';
+import { classifyKnowledgeCategory } from '../server/server.mjs';
 
 const req = createRequire(process.env.PW_BASE || 'C:/Users/NORA/.workbuddy/binaries/node/workspace/');
 const { chromium } = req('playwright-core');
@@ -105,7 +106,7 @@ const results = await page.evaluate(() => {
     },
     {
       key: 'purchasing-power',
-      expected: 'finance',
+      expected: 'background',
       card: {
         term: 'Purchasing Power',
         en: 'Purchasing Power',
@@ -117,7 +118,7 @@ const results = await page.evaluate(() => {
     },
     {
       key: 'purchasing-power-measurement',
-      expected: 'finance',
+      expected: 'background',
       expectedSecondary: 'method',
       card: {
         term: 'Purchasing Power Measurement',
@@ -158,7 +159,119 @@ for (const item of results) {
   }
 }
 
+const macroCases = [
+  {
+    key: 'real-wages',
+    expected: 'background',
+    card: {
+      term: 'Real wages', en: 'Real wages', category: 'finance', cardType: 'concept',
+      one: '扣除物价变化后的劳动报酬。',
+      body: '实际工资衡量工资能够购买的商品与服务，是劳动市场和家庭实际收入指标。'
+    }
+  },
+  {
+    key: 'wage-growth',
+    expected: 'background',
+    card: {
+      term: 'Wage growth', en: 'Wage growth', category: 'finance', cardType: 'concept',
+      one: '劳动者名义或实际工资的增速。',
+      body: '工资增长反映劳动市场紧张程度、生产率变化和家庭收入形成。'
+    }
+  },
+  {
+    key: 'real-income',
+    expected: 'background',
+    card: {
+      term: 'Real income', en: 'Real income', category: 'finance', cardType: 'concept',
+      one: '按物价调整后的家庭可支配收入。',
+      body: '实际收入衡量家庭能够购买的商品和服务，是生活水平和消费能力的宏观指标。'
+    }
+  },
+  {
+    key: 'fiscal-surplus',
+    expected: 'background',
+    card: {
+      term: 'Fiscal surplus', en: 'Fiscal surplus', category: 'finance', cardType: 'concept',
+      one: '政府收入超过支出的余额。',
+      body: '财政盈余反映公共预算状况，并会影响政府债务发行和市场利率环境。'
+    }
+  },
+  {
+    key: 'bracket-creep',
+    expected: 'background',
+    card: {
+      term: 'Bracket creep', en: 'Bracket creep', category: 'finance', cardType: 'mechanism',
+      one: '通胀使名义收入进入更高税档。',
+      body: '这是税收制度与名义收入调整之间的政策现象，影响家庭实际税负。'
+    }
+  },
+  {
+    key: 'tax-incidence',
+    expected: 'background',
+    card: {
+      term: 'Tax incidence', en: 'Tax incidence', category: 'finance', cardType: 'concept',
+      one: '税收负担在不同经济主体之间的分配。',
+      body: '税负归宿取决于供需弹性、价格调整和市场结构，属于公共经济分析。'
+    }
+  },
+  {
+    key: 'inflation-expectations',
+    expected: 'background',
+    card: {
+      term: 'Inflation expectations', en: 'Inflation expectations', category: 'finance', cardType: 'concept',
+      one: '家庭和企业对未来物价变化的预期。',
+      body: '通胀预期影响工资谈判、消费、储蓄和货币政策判断。'
+    }
+  },
+  {
+    key: 'government-debt-service-cost',
+    expected: 'background',
+    card: {
+      term: 'Government debt-service cost', en: 'Government debt-service cost', category: 'finance', cardType: 'concept',
+      one: '政府为存量债务支付的利息成本。',
+      body: '该指标属于公共预算和财政可持续性分析，受利率和债务期限结构影响。'
+    }
+  },
+  {
+    key: 'breakeven-inflation',
+    expected: 'finance',
+    card: {
+      term: 'Breakeven inflation', en: 'Breakeven inflation', category: 'background', cardType: 'concept',
+      one: '名义债券与通胀挂钩债券收益率之差隐含的通胀补偿。',
+      body: '这是通过国债市场交易价格和收益率计算出的市场隐含通胀指标。'
+    }
+  },
+  {
+    key: 'inflation-swap',
+    expected: 'finance',
+    card: {
+      term: 'Inflation swap', en: 'Inflation swap', category: 'background', cardType: 'concept',
+      one: '交易双方交换固定通胀补偿与已实现通胀现金流的衍生品。',
+      body: '该合约用于转移通胀风险，现金流和估值取决于通胀指数与折现率。'
+    }
+  },
+  {
+    key: 'corporate-debt-service-cost',
+    expected: 'finance',
+    card: {
+      term: 'Corporate debt-service cost', en: 'Corporate debt-service cost', category: 'background', cardType: 'concept',
+      one: '企业为贷款和债券支付的利息与本金成本。',
+      body: '该指标影响企业现金流、偿债覆盖、信用风险和融资结构。'
+    }
+  }
+];
+const clientMacroResults = await page.evaluate(cards =>
+  cards.map(card => classifyKnowledgeCategoryClient(card)), macroCases.map(item => item.card));
+for (const [index, item] of macroCases.entries()) {
+  const clientResult = clientMacroResults[index];
+  const serverResult = classifyKnowledgeCategory(item.card);
+  check(`${item.key} follows the primary-object category boundary`,
+    clientResult.category === item.expected && serverResult.category === item.expected,
+    JSON.stringify({ client: clientResult, server: serverResult }));
+}
+
 await context.close();
 await browser.close();
-console.log(`\n=== ${results.length + results.filter(item => item.expectedSecondary).length - failures.length}/${results.length + results.filter(item => item.expectedSecondary).length} passed ===`);
+const total = results.length + results.filter(item => item.expectedSecondary).length + macroCases.length;
+console.log(`\n=== ${total - failures.length}/${total} passed ===`);
 if (failures.length) process.exitCode = 1;

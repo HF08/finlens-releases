@@ -259,7 +259,7 @@ check('Institution and coordination lists remain background unless a financial i
   JSON.stringify(fsbListClassification));
 check('Category revalidation corrects known finance terms',
   byId['rv-market']?.suggested?.category === 'finance' &&
-  byId['rv-power']?.suggested?.category === 'finance' &&
+  byId['rv-power']?.suggested?.category === 'background' &&
   byId['rv-electrification']?.suggested?.category === 'background' &&
   byId['rv-joint-equity']?.suggested?.category === 'finance' &&
   byId['rv-divorce-finance']?.suggested?.category === 'background' &&
@@ -662,31 +662,31 @@ await page.route('**/api/revalidate-category', route => route.fulfill({
         body: 'ETF 当前正文：通过一级市场申购赎回连接净值与市价。',
         cases: 'ETF 当前案例。'
       },
-      current: { category: 'finance', categories: ['finance'], cardType: 'concept' },
-      suggested: { category: 'finance', categories: ['finance'], cardType: 'concept' },
-      analysis: '核验分析：ETF 的价格形成依赖底层资产净值、申购赎回和二级市场流动性。',
-      categoryReason: '分类保持金融层。',
+      current: { category: 'background', categories: ['background'], cardType: 'concept' },
+      suggested: { category: 'background', categories: ['background'], cardType: 'concept' },
+      analysis: '核验分析：实际工资是劳动市场、家庭实际收入和物价调整后的经济指标。',
+      categoryReason: '分类保持背景层。',
       categoryConfidence: 0.88,
       changed: false,
       recommendation: 'keep',
       evidence: {
-        main: [{ source: 'body', text: 'ETF 正文说明净值与市价。' }],
+        main: [{ source: 'body', text: '实际工资正文说明劳动收入与物价调整。' }],
         cross: [],
-        model: [{ source: 'model', text: '模型分析支持金融层。' }],
-        research: [{ sourceIndex: 1, text: 'ETF 定价依赖底层资产。', selected: true }],
+        model: [{ source: 'model', text: '模型分析支持背景层。' }],
+        research: [{ sourceIndex: 1, text: '实际工资属于劳动经济指标。', selected: true }],
         negative: [],
         sufficient: true,
         independentSufficient: true,
         independent: { votes: 2, sufficient: true },
-        mainReason: '正文解释 ETF 机制。',
+        mainReason: '正文解释实际工资的经济属性。',
         crossReason: '没有交叉分类。',
         negativeReason: '',
         recommendation: 'keep'
       },
       contentWarnings: [],
       sources: [
-        { title: 'SEC ETF', url: 'https://www.sec.gov/etf', sourceType: 'registry' },
-        { title: 'ETF pricing study', url: 'https://example.test/etf-study', sourceType: 'live', verified: true }
+        { title: 'BLS wages', url: 'https://www.bls.gov/opub/reports/wages/', sourceType: 'registry' },
+        { title: 'Wage indicator study', url: 'https://example.test/wage-study', sourceType: 'live', verified: true }
       ],
       online: 'verified',
       verifiedSources: 1
@@ -716,9 +716,9 @@ const unchangedMerge = await page.evaluate(({ articleId, cardId }) => {
   };
 }, fixture);
 check('Applying an unchanged category still merges the new analysis and sources',
-  unchangedMerge.category === 'finance' &&
-  unchangedMerge.verification?.analysis.includes('ETF 的价格形成') &&
-  unchangedMerge.verification?.sources.some(source => source.url === 'https://example.test/etf-study'),
+  unchangedMerge.category === 'background' &&
+  unchangedMerge.verification?.analysis.includes('实际工资是劳动市场') &&
+  unchangedMerge.verification?.sources.some(source => source.url === 'https://example.test/wage-study'),
   JSON.stringify(unchangedMerge));
 await page.evaluate(() => document.querySelector('#btnUndoCategoryRevalidation').click());
 await page.unroute('**/api/revalidate-category');
@@ -817,7 +817,7 @@ await page.route('**/api/revalidate-category', route => route.fulfill({
       current: { category: 'background', categories: ['background'], cardType: 'concept' },
       suggested: { category: 'background', categories: ['background'], cardType: 'concept' },
       categoryReason: '正文没有足够证据支持金融本体。',
-      categoryConfidence: 0.65,
+      categoryConfidence: null,
       changed: false,
       recommendation: 'keep',
       evidence: {
@@ -843,7 +843,10 @@ await page.locator('#btnRunCategoryRevalidation').click();
 await page.locator('#revalidationPreview').getByText('外部来源不足').waitFor({ state: 'visible' });
 check('Insufficient category evidence remains unselected and visible in preview',
   await page.locator('[data-revalidation-pick]:checked').count() === 0 &&
-  (await page.locator('#revalidationPreview').innerText()).includes('未找到足以解释术语本体的正文证据'));
+  (await page.locator('#revalidationPreview').innerText()).includes('未找到足以解释术语本体的正文证据') &&
+  (await page.locator('#revalidationPreview').innerText()).includes('无置信度') &&
+  !(await page.locator('#revalidationPreview').innerText()).includes('· 0%') &&
+  (await page.locator('#revalidationPreview').innerText()).includes('0 票，最低 2 票'));
 await page.unroute('**/api/revalidate-category');
 await page.route('**/api/revalidate-category', route => route.fulfill({
   status: 200,

@@ -524,9 +524,9 @@ non-performing asset recovery / debt recovery / loan recovery
 - 违约、衍生品、期权、期货、互换、资产负债表和现金流。
 - 资本充足率、杠杆、银行、中央银行、货币和汇率。
 - 通胀预期、通胀风险、收益率曲线、主权风险和国家风险。
-- 实际工资、工资增长、财政盈余、税档爬升、偿债成本。
-- 购买力 / purchasing power：衡量货币单位可购买的实际商品与服务，并连接名义收入、物价和家庭实际财务能力。
-- 税收转嫁、税负归宿和税收负担。
+- 实际工资、工资增长、实际收入、财政盈余、税档爬升、税收转嫁、税负归宿和税收负担属于劳动、家庭收入、财政或税收分配背景。
+- 购买力 / purchasing power：衡量家庭实际消费能力、物价调整和生活水平时属于经济背景；完整测量程序可交叉方法。
+- 政府债务利息与偿债成本属于公共预算背景；企业债务合约的利息、现金流和偿债覆盖属于金融。
 - 保险、保险理赔、投资基金、对冲基金、共同基金和养老金。
 - 健康保险、医疗融资、股权融资、股权资本、股票市场、股东权益和净资产收益率。
 - 修正久期、Macaulay 久期、有效久期、债券久期、组合久期、久期风险和久期缺口。
@@ -603,7 +603,7 @@ non-performing asset recovery / debt recovery / loan recovery
 ### 旧一般金融模式
 
 ```regex
-\b(interest rate risk|policy rate|credit spread|term premium|risk premium|liquidity|duration|convexity|bond|equity|stock|debt|loan|credit|default|derivative|option|futures?|swap|balance sheet|cash flow|capital adequacy|leverage|bank|central bank|currency|exchange rate|inflation expectations?|inflation risk|yield curve|asset|sovereign risk|country risk|real wages?|wage growth|fiscal surplus|bracket creep|debt-service cost|debt service cost|tax pass-through|tax incidence|tax burden)\b
+\b(interest rate risk|policy rate|credit spread|term premium|risk premium|liquidity|duration|convexity|bond|equity|stock|debt|loan|credit|default|derivative|option|futures?|swap|balance sheet|cash flow|capital adequacy|leverage|bank|central bank|currency|exchange rate|yield curve|asset|sovereign risk|country risk|breakeven inflation|inflation swap)\b
 ```
 
 缺陷：保险、投资组合、资本预算、项目融资、优惠资本和金融监管覆盖不足，只能依赖模型分类。
@@ -651,11 +651,11 @@ non-performing asset recovery / debt recovery / loan recovery
 
 | 卡片 | 当前分类 | 结论 |
 |---|---|---|
-| 实际工资 / Real wages | 金融术语 | 可计量的购买力与工资指标 |
+| 实际工资 / Real wages | 背景层 | 劳动报酬与家庭实际收入指标；金融影响不等于金融本体 |
 | 通胀预期 / Inflation expectations | 金融术语 | 资产定价和政策判断指标 |
 | 做空 / Short-selling | 金融术语 | 证券借贷和交易机制 |
 | 非对称收益 / Asymmetric payoff | 金融术语 | 交易策略的收益结构 |
-| 财政盈余 / Fiscal surplus | 金融术语 | 可计量的财政指标 |
+| 财政盈余 / Fiscal surplus | 背景层 | 政府预算余额；债券供给影响属于金融后果 |
 | 税档爬升 / Bracket creep | 金融术语 | 可计量的税负变化 |
 | 财政与货币政策组合 / Policy mix | 背景层 | 宏观政策协调；当前不强制标为金融 |
 | 偿债成本 / Debt-service cost | 金融术语 | 利率、债务与预算传导指标 |

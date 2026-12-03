@@ -33,7 +33,7 @@
 | AI trade | 把 AI 主题交易当成一般产业趋势 | 主对象是投资者围绕 AI 资产形成的主题交易和仓位时，主分类 `finance` 并交叉 `background` | 文章语境与投资组合边界 |
 | market correction / 股市修正 | 看到 correction 就归背景，或把 ETF 产品说明当成市场修正 | 股票、指数、证券或其他金融资产从高点回撤时归 `finance`、`phenomenon`；房地产、商品或产业价格修正且无金融定价关系时归 `background` | Nasdaq market correction；SEC Investor.gov |
 | circular financing / 循环融资 | 把所有投资合作、采购协议或会计循环都归金融 | 只有投资、采购、云/算力承诺、供应商融资、应收应付和再融资形成实质资金闭环，并产生现金流或信用暴露时归 `finance + background`；普通合作和纯会计循环归 `background` | IFRS 现金流与供应商融资边界 |
-| purchasing power / 购买力 | 因为出现在生活成本、工资谈判或抗议报道中就归背景 | 指标本体衡量货币的实际商品与服务购买能力时归 `finance`；完整给出商品篮子、价格指数、权重和实际值计算程序时归 `finance + method`；劳动和抗议只是文章背景 | BLS/Purchasing Power；实际收入与物价口径 |
+| purchasing power / 购买力 | 因出现货币、价格或家庭收支就直接归金融 | 指标本体衡量家庭实际消费能力和物价调整时归 `background`；完整给出商品篮子、价格指数、权重和实际值计算程序时归 `background + method`；只有市场交易工具或合约现金流成为主要对象时才归 `finance` | BLS/Purchasing Power；实际收入与物价口径 |
 | OpenAI 等上下文实体进入知识卡 `match` | 把相关实体当成术语等价别名，导致正文误标 | `match` 只能放主术语的可互换表达、缩写、词形变体或完整译名；机构、公司、人物、产品、国家和项目不得作为等价别名 | 知识卡内容匹配边界 |
 | Market Correction 正文解释 ETF | 术语与正文严重错配 | 先修正正文和附属指标，再核验分类；不能用提高/降低置信度掩盖错配 | Nasdaq 定义；当前文章核验报告 |
 | Wall of Worry 正文解释牛市 / ARK ETF | 术语与正文严重错配 | 解释为“市场持续担忧但价格仍可能上行”的情绪概念，不包装成统一监管术语 | 文章原句；市场情绪来源 |

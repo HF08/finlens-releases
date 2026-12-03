@@ -5191,6 +5191,12 @@ function categoryLabel(category) {
   return KNOWLEDGE_CATEGORIES[category] || category || '未分类';
 }
 
+function normalizedConfidence(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
 function categoryRevalidationResultApplicable(result) {
   const evidence = result?.evidence || {};
   return Boolean(
@@ -5299,8 +5305,8 @@ function renderCategoryRevalidationPreview() {
       ? '需要人工确认'
       : independentStatusText;
     const canApply = categoryRevalidationResultApplicable(result);
-    const confidenceLabel = Number.isFinite(Number(result.categoryConfidence))
-      ? `${Math.round(Number(result.categoryConfidence) * 100)}%`
+    const confidenceLabel = normalizedConfidence(result.categoryConfidence) !== null
+      ? `${Math.round(normalizedConfidence(result.categoryConfidence) * 100)}%`
       : '无置信度';
     const evidenceLabel = { one: '一句话', body: '正文', model: '模型分析', research: '检索摘要' };
     const renderEvidence = (items, emptyText) => (items || []).length
@@ -5356,7 +5362,7 @@ function renderCategoryRevalidationPreview() {
             <span>${esc(evidence.negativeReason || '这些片段不会被作为正面分类证据。')}</span>
             <div>${renderEvidence(evidence.negative, '')}</div>
           </div>` : ''}
-          <small class="revalidation-source-note">分类来自规则候选 + 独立模型 + 模型引用并验证的真实来源。来源票 ${sourceVoteCount}/2；卡片正文只做一致性检查。</small>
+          <small class="revalidation-source-note">分类来自规则候选 + 独立模型 + 模型引用并验证的真实来源。来源票 ${sourceVoteCount} 票，最低 2 票；卡片正文只做一致性检查。</small>
         </div>
         ${result.contentFix || result.contentWarnings?.length ? `<div class="revalidation-warning content-improvement">
           <div>
@@ -5372,7 +5378,7 @@ function renderCategoryRevalidationPreview() {
         </div>` : ''}
         <div class="revalidation-evidence">${sourceLinks}</div>
       </div>
-      <div class="revalidation-meta"><span class="revalidation-status ${statusClass}">${statusText}</span><span>${esc(onlineState)} · 来源票 ${sourceVoteCount}/2</span></div>
+      <div class="revalidation-meta"><span class="revalidation-status ${statusClass}">${statusText}</span><span>${esc(onlineState)} · 来源票 ${sourceVoteCount} 票，最低 2 票</span></div>
     </article>`;
   }).join('');
   $('#btnApplyCategoryRevalidation').disabled = state.selected.size === 0 && state.contentSelected.size === 0;
@@ -5426,9 +5432,7 @@ function knowledgeVerificationFromResult(result, sources, verifiedAt = Date.now(
       ''
     ).trim(),
     reason: String(result.categoryReason || '').trim(),
-    confidence: Number.isFinite(Number(result.categoryConfidence))
-      ? Number(result.categoryConfidence)
-      : null,
+    confidence: normalizedConfidence(result.categoryConfidence),
     evidence: result.evidence || {},
     sources,
     online: result.online || '',
@@ -9700,9 +9704,9 @@ function classifyKnowledgeCategoryClient(card = {}) {
   }
   if (purchasingPowerPattern.test(term) && hasCompleteMethodProcedure) {
     return {
-      category: 'finance',
-      categories: ['finance', 'method'],
-      reason: '对象首先属于货币购买力与家庭实际收入指标，同时具备完整的价格指数、支出权重和实际值计算程序，金融内容交叉分析方法。',
+      category: 'background',
+      categories: ['background', 'method'],
+      reason: '对象是家庭实际消费能力指标，同时具备完整的价格指数、支出权重和实际值计算程序，经济背景交叉分析方法。',
       confidence: 0.92
     };
   }
@@ -9910,10 +9914,10 @@ function classifyKnowledgeCategoryClient(card = {}) {
   }
   if (purchasingPowerPattern.test(term)) {
     return {
-      category: 'finance',
-      categories: ['finance'],
-      reason: '购买力衡量货币单位能够购买的实际商品与服务，并连接名义收入、物价和家庭实际财务能力，归入金融指标。',
-      confidence: 0.94
+      category: 'background',
+      categories: ['background'],
+      reason: '购买力衡量货币单位能够购买的实际商品与服务，并连接名义收入、物价和家庭实际消费能力；主要解释对象是经济指标而非金融工具。',
+      confidence: 0.93
     };
   }
 
@@ -9990,7 +9994,43 @@ function classifyKnowledgeCategoryClient(card = {}) {
       confidence: 0.96
     };
   }
-  const financePattern = /\b(interest rate risk|policy rate|credit spread|term premium|risk premium|liquidity|modified duration|macaulay duration|effective duration|bond duration|portfolio duration|duration risk|duration gap|convexity|bond|stock|debt|loan|credit|default|derivative|option|futures?|swap|balance sheet|cash flow|capital adequacy|leverage|bank|banking|central bank|currency|exchange rate|inflation expectations?|inflation risk|yield curve|asset|sovereign risk|country risk|real wages?|wage growth|fiscal surplus|bracket creep|debt-service cost|debt service cost|tax pass-through|tax incidence|tax burden|insurance|health insurance|healthcare finance|health care finance|medical financing|insurance claim|equity financing|equity capital|equity market|equity markets|equity security|equity securities|shareholders.? equity|stockholders.? equity|return on equity|corporate financing gap|refinancing gap|funding liquidity gap|investment fund|hedge fund|mutual fund|pension fund|sovereign wealth fund|private equity|venture capital|fund management|brokerage|financial market|financial instrument|financial risk|market risk|credit risk|liquidity risk|solvency|concessional capital|payback period|cost of capital|loan guarantee|project finance|securitisation tranche|securitization tranche|structured finance|credit facility|capital call|short.selling|short interest|short squeeze|asymmetric payoff)\b/i;
+  const macroEconomicIndicatorPattern = /\b(real wages?|real wage growth|nominal wages?|wage growth|real incomes?|household income|labor share|labour share|purchasing power|fiscal surplus|budget surplus|bracket creep|tax incidence|tax pass-through|tax burden|inflation expectations?|inflation risk)\b|实际工资|实际收入|家庭收入|工资增长|劳动份额|购买力|财政盈余|预算盈余|税档爬升|税负归宿|税收转嫁|税负|通胀预期|通胀风险/i;
+  const marketImpliedInflationPattern = /\b(breakeven inflation|inflation swap|inflation.linked (?:bond|security)|inflation.indexed (?:bond|security)|real yield|treasury inflation.protected securities?|tips|market.implied inflation|inflation compensation)\b|盈亏平衡通胀|通胀互换|通胀挂钩债券|实际收益率|市场隐含通胀/i;
+  const publicDebtServicePattern = /\b(?:government|public|sovereign|treasury|fiscal|municipal)\b[^。；;!?\n]{0,80}\bdebt.service cost\b|\bdebt.service cost\b[^。；;!?\n]{0,80}\b(?:government|public|sovereign|treasury|fiscal|municipal)\b|政府.{0,40}债务(?:利息|偿债)成本|公共债务(?:利息|偿债)成本|财政.{0,40}偿债成本/i;
+  const corporateDebtServicePattern = /\b(?:corporate|company|firm|business|borrower|enterprise)\b[^。；;!?\n]{0,80}\bdebt.service cost\b|\bdebt.service cost\b[^。；;!?\n]{0,80}\b(?:corporate|company|firm|business|borrower|enterprise)\b|企业.{0,40}债务(?:利息|偿债)成本|公司.{0,40}偿债成本/i;
+  if (marketImpliedInflationPattern.test(term)) {
+    return {
+      category: 'finance',
+      categories: ['finance'],
+      reason: '主要解释对象是由金融市场交易、收益率或合约形成的通胀定价与风险转移，属于金融工具或市场指标。',
+      confidence: 0.95
+    };
+  }
+  if (publicDebtServicePattern.test(`${term} ${context}`)) {
+    return {
+      category: 'background',
+      categories: ['background'],
+      reason: '主要解释对象是政府预算、公共债务利息或财政可持续性，金融市场影响只是传导结果。',
+      confidence: 0.92
+    };
+  }
+  if (corporateDebtServicePattern.test(`${term} ${context}`)) {
+    return {
+      category: 'finance',
+      categories: ['finance'],
+      reason: '主要解释对象是企业债务合约的利息与本金成本，并连接现金流、偿债覆盖、信用风险或融资结构。',
+      confidence: 0.94
+    };
+  }
+  if (macroEconomicIndicatorPattern.test(term)) {
+    return {
+      category: 'background',
+      categories: ['background'],
+      reason: '主要解释对象是劳动、家庭收入、财政、税收或通胀预期等经济变量；即使会影响资产价格、利率或政府融资，金融影响不等于金融本体。',
+      confidence: 0.93
+    };
+  }
+  const financePattern = /\b(interest rate risk|policy rate|credit spread|term premium|risk premium|liquidity|modified duration|macaulay duration|effective duration|bond duration|portfolio duration|duration risk|duration gap|convexity|bond|stock|debt|loan|credit|default|derivative|option|futures?|swap|balance sheet|cash flow|capital adequacy|leverage|bank|banking|central bank|currency|exchange rate|yield curve|asset|sovereign risk|country risk|insurance|health insurance|healthcare finance|health care finance|medical financing|insurance claim|equity financing|equity capital|equity market|equity markets|equity security|equity securities|shareholders.? equity|stockholders.? equity|return on equity|corporate financing gap|refinancing gap|funding liquidity gap|investment fund|hedge fund|mutual fund|pension fund|sovereign wealth fund|private equity|venture capital|fund management|brokerage|financial market|financial instrument|financial risk|market risk|credit risk|liquidity risk|solvency|concessional capital|payback period|cost of capital|loan guarantee|project finance|securitisation tranche|securitization tranche|structured finance|credit facility|capital call|short.selling|short interest|short squeeze|asymmetric payoff)\b/i;
   if (financePattern.test(term)) {
     return {
       category: 'finance',

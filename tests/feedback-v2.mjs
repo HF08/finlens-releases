@@ -1424,7 +1424,7 @@ try {
     categoryByTerm['stress testing']?.category === 'method' &&
     categoryByTerm['political risk premium']?.category === 'finance' &&
     JSON.stringify(categoryByTerm['political risk premium']?.categories) === JSON.stringify(['finance', 'background']) &&
-    categoryByTerm['real wages']?.category === 'finance' &&
+    categoryByTerm['real wages']?.category === 'background' &&
     categoryByTerm['supply bottleneck']?.category === 'background' &&
     categoryByTerm['financial law']?.category === 'background' &&
     JSON.stringify(categoryByTerm['financial law']?.categories) === JSON.stringify(['background', 'finance']) &&
@@ -1481,7 +1481,7 @@ try {
       { term: 'equity risk premium', model: 'background', expected: 'finance', categories: ['finance'] },
       { term: 'credit spread', model: 'background', expected: 'finance' },
       { term: 'stress testing', model: 'finance', expected: 'method' },
-      { term: 'real wages', model: 'background', expected: 'finance' },
+      { term: 'real wages', model: 'background', expected: 'background' },
       { term: 'supply bottleneck', model: 'finance', expected: 'background', categories: ['background'] },
       { term: 'financial law', model: 'finance', expected: 'background', categories: ['background', 'finance'] },
       { term: 'banking regulation', model: 'background', expected: 'finance', categories: ['finance', 'background'] },
@@ -2051,8 +2051,8 @@ try {
     industryByTerm['capital expenditure']?.category === 'background',
     JSON.stringify(Object.fromEntries(['capital expenditure versus cash flow', 'capital expenditure']
       .map(term => [term, industryByTerm[term]]))));
-  check('Purchasing power is classified as a financial indicator',
-    industryByTerm['purchasing power']?.category === 'finance',
+  check('Purchasing power is classified as an economic indicator',
+    industryByTerm['purchasing power']?.category === 'background',
     JSON.stringify(industryByTerm['purchasing power']));
   const clientIndustryCheck = await page.evaluate(() => {
     const fixtures = [
@@ -2336,7 +2336,9 @@ try {
     backgroundTerms.some(term => term.includes('judicial review')) &&
     backgroundTerms.some(term => term.includes('electrification')) &&
     backgroundTerms.some(term => term.includes('grid and storage investment')) &&
-    !backgroundTerms.some(term => /short-selling|real wages|fiscal surplus/i.test(term)),
+    backgroundTerms.some(term => /real wages/i.test(term)) &&
+    backgroundTerms.some(term => /fiscal surplus/i.test(term)) &&
+    !backgroundTerms.some(term => /short-selling/i.test(term)),
     backgroundTerms.join(', '));
   const financialLawBadges = await page.locator('#kbGrid .kb-card[data-kid="fb-c-k-financial-law"] .knowledge-category-badge').allInnerTexts();
   check('Cross-listed financial law appears in background with both category badges',
@@ -2351,8 +2353,8 @@ try {
     financeTerms.length >= 2 &&
     financeBadges.every(label => ['金融术语', '背景层'].includes(label.trim())) &&
     financeTerms.some(term => /short-selling/i.test(term)) &&
-    financeTerms.some(term => /real wages/i.test(term)) &&
-    financeTerms.some(term => /fiscal surplus/i.test(term)) &&
+    !financeTerms.some(term => /real wages/i.test(term)) &&
+    !financeTerms.some(term => /fiscal surplus/i.test(term)) &&
     financeTerms.some(term => /financial law/i.test(term)) &&
     financeTerms.some(term => /fintech/i.test(term)) &&
     financeTerms.some(term => /concessional capital/i.test(term)) &&
