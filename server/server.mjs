@@ -693,6 +693,20 @@ const KNOWLEDGE_CATEGORY_DECISION_RULES = `领域分类判断标准：
 6. 交叉分类必须独立成立：背景概念只有同时存在独立的金融定价、融资或风险转移证据时才交叉 finance，不能仅因出现利率、价格、资金或市场影响就交叉。
 7. 没有明确答案时降低置信度并进入人工确认，不猜测分类。`;
 
+const ANNOTATION_TITLE_LOCK_RULES = `标题锁定规则：
+1. 标注不得修改文章原标题。
+2. 输入提供“原文标题”或“原文页面标题”时，原文标题必须逐字保留，不得润色、翻译、重写、缩短、扩写或补写副标题。
+3. 只有完全没有原始标题时，才允许模型生成简洁标题。
+4. 模型返回的 title 不得覆盖输入标题；新增译文、词汇、知识卡或解析也不能改动 title。`;
+
+const ANNOTATION_ANALYSIS_DEPTH_RULES = `精读解析与难点拆解规则：
+1. 每段 note 必须贴近原文，明确写出最影响理解的原词、短语、从句、指代或逻辑关系。必须引用或明确复述原文片段，再说明它的结构作用、难点以及理解或翻译方法。
+2. 不得写“句子较长、结构复杂、需结合上下文”等空泛判断，也不得用泛泛的阅读建议替代具体原文分析。
+3. longSentence 必须围绕原句主干→从句与修饰→逻辑关系逐步拆解，明确哪些成分修饰哪个对象，不能脱离原文泛讲语法。
+4. grammar 必须对应原文中的具体结构，说明指代、转折、因果、让步、条件、并列或句间衔接。
+5. expression 必须从原文提炼可迁移表达，说明其含义、结构和适用语境，不得编造原文不存在的表达。
+6. note、longSentence、grammar、expression 的中文解析每项约 80-220 字；内容应具体、紧凑并始终贴回原文。`;
+
 function cleanKnowledgeNarrative(value) {
   const source = String(value ?? '').replace(/\r\n?/g, '\n').trim();
   if (!source) return '';
@@ -741,19 +755,18 @@ function buildPrompt({ title, paragraphs, vocabFocus, sourceKind, sourceTitle, o
     finance: '金融术语优先，重点是机制、指标和市场语境的准确理解'
   }[vocabFocus] || '通用财经英语，兼顾表达与金融概念';
   const analysisFocus = FOCUS_ANALYSIS_GUIDE[vocabFocus] || FOCUS_ANALYSIS_GUIDE.balanced;
-  const titleRule = sourceKind === 'wechat'
-    ? (originalEnglishTitle
-        ? `0.1 这是微信公众号文章。JSON 的 title 必须原样使用已识别的英文原标题：“${originalEnglishTitle}”；不得翻译或改写。deck 仍写一句简体中文导语。`
-        : '0.1 这是微信公众号文章，且正文中没有可靠的英文原标题。JSON 的 title 必须根据全文生成一个简洁、具体的英文摘要标题（3-18 个英文单词）；不得使用中文标题或栏目名。deck 仍写一句简体中文导语。')
+  const titleRule = sourceKind === 'wechat' && originalEnglishTitle
+    ? `0.1 这是微信公众号文章。JSON 的 title 必须原样使用已识别的英文原标题：“${originalEnglishTitle}”；不得翻译或改写。deck 仍写一句简体中文导语。`
     : '';
   return `你是财经英语教学专家。请把下面的英文财经报道改写为结构化精读语料，输出**严格 JSON**（不要 markdown 代码块）。
 
 要求：
 0. 先判断输入是否为连贯的完整文章。若是链接导航、碎片提示、前后不连贯文本或明显非文章内容，quality 设为 false，并在 qualityReason 说明原因。quality 只是诊断标记，无论取值如何，都必须继续返回 paragraphs、vocab 和 knowledge，不能因为 quality=false 而省略学习字段。官方声明、政策稿、报告节选只要语义连贯、段落完整，应视为可精读文章。
 ${titleRule}
+${ANNOTATION_TITLE_LOCK_RULES}
 1. 保留原文段落，按语义切分为 3-6 段；每段不超过 90 词。金融术语用 {{术语}} 包裹（仅标注真正的专业概念，如 term premium、yield curve）。
 2. 为每段提供准确、通顺的简体中文翻译。
-3. 为每段提供 analysis：english 包含 longSentence（长难句拆解）、grammar（语法与逻辑关系）、expression（可迁移表达）；finance 包含 term（核心金融概念）、background（背景与机制）、relevance（与本文论点或市场的联系）；focus 包含 label、guidance、recommendations（0-3 条英文推荐表达）。解析侧重为“${analysisFocus.label}”：${analysisFocus.instruction}。中文≤140 字/项。
+3. 为每段提供 analysis：english 包含 longSentence（长难句拆解）、grammar（语法与逻辑关系）、expression（可迁移表达）；finance 包含 term（核心金融概念）、background（背景与机制）、relevance（与本文论点或市场的联系）；focus 包含 label、guidance、recommendations（0-3 条英文推荐表达）。解析侧重为“${analysisFocus.label}”：${analysisFocus.instruction}。
 4. 词汇侧重：${focus}。挑 10-14 个本段语料中对中文读者最有价值的学习词汇（含金融义项），给出音标、词性、中文释义、英文释义、常见词形 forms、带语法标签的 formChanges，以及 1-3 个同义或近义表达 synonyms；有金融语境的给出例句与例句翻译。formChanges 的 value 必须已经出现在 forms 中，不得编造派生词或搭配；每个词用 exam 数组标注适用的 IELTS / TOEFL / FINANCE，可多选。
 5. 提炼 2-4 张知识卡，并明确 category 与 categories：
    ${KNOWLEDGE_CATEGORY_DECISION_RULES}
@@ -778,6 +791,7 @@ ${titleRule}
    每张卡包含 term / en / category / categories / categoryReason / categoryConfidence / cardType / classificationReason / one（一句话讲透）/ body（机制解释 100-180 字）/ cases（可核验案例或明确标注的示例计算；没有可靠材料时留空）/ scenarios（出现场景数组）/ indicators（指标数组，每项含 name、meaning、importance）/ methodSteps / related / match。
     ${KNOWLEDGE_CASE_RULES}
     ${KNOWLEDGE_CARD_STYLE_RULES}
+    ${ANNOTATION_ANALYSIS_DEPTH_RULES}
    match 只允许填写原文中与 term 或 en 可互换的等价表达、缩写、词形变体或完整中文译名，不得填写人物、机构、公司、产品、国家、项目或其他上下文实体；例如卡片讲 Lean formal verification 时不能把 OpenAI 写入 match。
 6. 难度 level 取 B2 / C1 / C2；topic 取 policy|markets|corporate|fintech|em|commodity|other 之一；若都不贴切则用 other，并给出 suggestedTag 建议标签。
 
@@ -796,15 +810,13 @@ ${paragraphs.map((p, i) => `[${i + 1}] ${p}`).join('\n')}`;
 function buildCompactPrompt(title, paragraph, vocabFocus = 'balanced', options = {}) {
   const focus = VOCAB_FOCUS_GUIDE[vocabFocus] || VOCAB_FOCUS_GUIDE.balanced;
   const analysisFocus = FOCUS_ANALYSIS_GUIDE[vocabFocus] || FOCUS_ANALYSIS_GUIDE.balanced;
-  const titleRule = options.sourceKind === 'wechat'
-    ? (options.originalEnglishTitle
-        ? `JSON title 必须原样使用英文原标题“${options.originalEnglishTitle}”；deck 使用一句简体中文导语。`
-        : 'JSON title 必须根据段落生成简洁具体的英文摘要标题（3-18 个英文单词），不得使用中文；deck 使用一句简体中文导语。')
+  const titleRule = options.sourceKind === 'wechat' && options.originalEnglishTitle
+    ? `JSON title 必须原样使用英文原标题“${options.originalEnglishTitle}”；deck 使用一句简体中文导语。`
     : '';
   return `只分析下面一个英文财经段落。即使输入看起来像网页提示而不是新闻，也按实际英文内容教学。
 输出严格 JSON，不要 Markdown，不要代码块，字符串内不要使用未转义的双引号：
 {"quality":true,"qualityReason":"","title":"${String(title || '').replace(/"/g, "'")}","deck":"一句中文导语","level":"C1","topic":"markets","suggestedTag":"",
-"paragraphs":[{"en":"保留原文","zh":"中文翻译","note":"一条难点说明","analysis":{"english":{"longSentence":"长难句拆解","grammar":"语法逻辑","expression":"可迁移表达"},"finance":{"term":"核心金融术语","background":"背景和机制","relevance":"与文章的联系"},"focus":{"label":"${analysisFocus.label}","guidance":"","recommendations":[]}}}],
+"paragraphs":[{"en":"保留原文","zh":"中文翻译","note":"引用原文片段并说明具体难点、结构或翻译关键","analysis":{"english":{"longSentence":"围绕原句主干、从句和修饰关系拆解","grammar":"对应原文结构说明指代或逻辑关系","expression":"从原文提炼可迁移表达"},"finance":{"term":"核心金融术语","background":"背景和机制","relevance":"与文章的联系"},"focus":{"label":"${analysisFocus.label}","guidance":"","recommendations":[]}}}],
 "vocab":[{"w":"词","ipa":"/.../","pos":"n.","zh":"中文","en":"English definition","forms":[],"formChanges":[{"label":"复数","value":""}],"synonyms":[],"exam":["FINANCE"],"ex":"例句","exZh":"例句翻译"}],
 "knowledge":[{"term":"术语","en":"English","category":"finance|background|method","categories":["finance"],"categoryReason":"","categoryConfidence":0.95,"cardType":"concept|phenomenon|mechanism|method","classificationReason":"","one":"一句话解释","body":"机制说明","cases":"案例","scenarios":[],"indicators":[],"methodSteps":[],"related":[],"match":["仅填写与术语等价的原文表达"]}]}
 最多 8 个词汇，最多 2 张知识卡。
@@ -814,8 +826,10 @@ match 不得填写公司、机构、人物、产品、国家或项目等上下�
 ${KNOWLEDGE_CASE_RULES}
 ${KNOWLEDGE_CATEGORY_DECISION_RULES}
 ${KNOWLEDGE_CARD_STYLE_RULES}
+${ANNOTATION_ANALYSIS_DEPTH_RULES}
 即使内容质量一般，也必须返回 vocab 和 knowledge；不确定时返回最相关的 1 个词汇和 1 张知识卡。
 ${titleRule}
+${ANNOTATION_TITLE_LOCK_RULES}
 
 原文段落：
 ${paragraph}`;
@@ -860,7 +874,8 @@ function buildAnalysisPrompt({ title, paragraphs, vocabFocus }) {
 2. english.longSentence 拆解主干、从句、修饰和逻辑；english.grammar 说明语法、指代和句间关系；english.expression 给出可在写作或口语中迁移的表达。
 3. finance.term 给出本段真正重要的金融概念；finance.background 解释机制或制度背景；finance.relevance 说明它如何服务本文论点。没有金融内容时如实写空字符串，不得硬凑。
 4. focus.label 使用“${focus.label}”；focus.guidance 用一句中文说明本段在该侧重下最值得学什么；focus.recommendations 是 0-3 条英文表达，必须能从本段结构或搭配中迁移。
-5. 每项中文原则上不超过 140 字；重点不是写长，而是让英语层和金融层的主次与“${focus.label}”一致。
+5. 英语层和金融层的主次应与“${focus.label}”一致；其余说明保持简洁。
+${ANNOTATION_ANALYSIS_DEPTH_RULES}
 
 JSON 结构：
 {"analyses":[{"index":0,"analysis":{"english":{"longSentence":"","grammar":"","expression":""},"finance":{"term":"","background":"","relevance":""},"focus":{"label":"${focus.label}","guidance":"","recommendations":[""]}}}]}
@@ -878,6 +893,7 @@ function buildCompactAnalysisPrompt({ title, paragraph, vocabFocus }) {
 返回格式：
 {"analyses":[{"index":${paragraph.index},"analysis":{"english":{"longSentence":"","grammar":"","expression":""},"finance":{"term":"","background":"","relevance":""},"focus":{"label":"${focus.label}","guidance":"","recommendations":[]}}}]}
 不得编造原文没有的事实。没有金融内容时 finance 字段留空。
+${ANNOTATION_ANALYSIS_DEPTH_RULES}
 
 文章标题：${title || '(unknown)'}
 [${paragraph.index}] ${paragraph.text}`;
@@ -1079,7 +1095,7 @@ function mergeAnnotationResults(results, fallbackTitle) {
   return {
     quality: results.every(item => item.quality !== false),
     qualityReason: results.find(item => item.qualityReason)?.qualityReason || '',
-    title: results.find(item => item.title)?.title || fallbackTitle,
+    title: fallbackTitle || results.find(item => item.title)?.title || '',
     deck: results.find(item => item.deck)?.deck || '',
     level: results.find(item => item.level)?.level || 'C1',
     topic: results.find(item => item.topic)?.topic || 'markets',
@@ -1857,12 +1873,14 @@ async function annotate(body, onProgress = () => {}, llmRequest = requestLLMJson
     }
   }
   onProgress({ step: 'enrich', percent: 82, message: '生成词汇、知识卡与权威依据' });
-  const art = mergeAnnotationResults(results, originalEnglishTitle || title);
-  if (sourceKind === 'wechat') {
-    const recognizedTitle = isStrictEnglishTitle(originalEnglishTitle)
-      ? normalizeTitleCandidate(originalEnglishTitle)
-      : '';
-    art.title = recognizedTitle || (isStrictEnglishTitle(art.title) ? normalizeTitleCandidate(art.title) : '');
+  const inputTitle = String(title || '');
+  const recognizedTitle = sourceKind === 'wechat' && isStrictEnglishTitle(originalEnglishTitle)
+    ? normalizeTitleCandidate(originalEnglishTitle)
+    : '';
+  const protectedTitle = recognizedTitle || (inputTitle.trim() ? inputTitle : '');
+  const art = mergeAnnotationResults(results, protectedTitle);
+  if (sourceKind === 'wechat' && !protectedTitle) {
+    art.title = isStrictEnglishTitle(art.title) ? normalizeTitleCandidate(art.title) : '';
     if (!art.title) throw new Error('公众号文章未能生成有效英文标题，请重试');
   }
   const qualityFalseChunks = results.filter(item => item.quality === false);

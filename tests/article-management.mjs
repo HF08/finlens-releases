@@ -222,6 +222,15 @@ try {
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await page.evaluate(state => localStorage.setItem('finlens.v1', JSON.stringify(state)), initialState);
   await page.reload({ waitUntil: 'networkidle' });
+  const migratedSettings = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem('finlens.v1') || '{}').settings || {});
+  check('Legacy settings enable crawl annotation by default',
+    migratedSettings.crawlAnnotate === true &&
+    migratedSettings.crawlAnnotateDefaultVersion === 1,
+    JSON.stringify({
+      crawlAnnotate: migratedSettings.crawlAnnotate,
+      version: migratedSettings.crawlAnnotateDefaultVersion
+    }));
 
   const highlightStyles = await page.evaluate(() => {
     const seen = document.querySelector('.w[data-v="custom-manage:policy"]');
@@ -383,7 +392,7 @@ try {
     return (state.custom || []).find(article => article._url === 'http://127.0.0.1:8895/article');
   });
   check('Reader annotation retry replaces the raw article with annotated content',
-    reannotatedArticle?.title === 'Re-annotated import fixture' &&
+    reannotatedArticle?.title === 'Import fallback fixture' &&
     reannotatedArticle?.vocab?.length > 0 &&
     reannotatedArticle?._annotationStatus === 'complete' &&
     await page.locator('#annotationRetry').count() === 0,

@@ -583,7 +583,7 @@ await isolated(async (p) => {
   await p.locator('#importModal').waitFor({ state: 'hidden', timeout: 10000 });
   const title = await p.locator('.doc-title').innerText();
   const hit = apiHits.find(x => x.auth === 'Bearer mock-key');
-  ok('OpenAI-compatible annotation completes end to end', title === 'API Import Smoke' && !!hit, title);
+  ok('OpenAI-compatible annotation completes end to end', title === '/api-one.html' && !!hit, title);
   ok('API request carries model, article context and vocabulary focus',
     !!hit && hit.body.includes('mock-finance-model') && hit.body.includes('term premium') && hit.body.includes('IELTS'));
   await p.locator('#modeSeg button[data-mode="intensive"]').click();

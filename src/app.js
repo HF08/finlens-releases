@@ -110,6 +110,7 @@ const DEFAULT_SETTINGS = {
   crawlIntervalMin: 60,
   crawlMaxItems: 3,
   crawlAnnotate: true,
+  crawlAnnotateDefaultVersion: 1,
   articleSort: 'date-desc',
   sideOpen: true,
   researchOnline: true,
@@ -778,6 +779,10 @@ function loadState(rawOverride = undefined) {
     return base;
   }
   const st = { ...base, ...raw, settings: { ...DEFAULT_SETTINGS, ...(raw.settings || {}) } };
+  if (Number(raw.settings?.crawlAnnotateDefaultVersion || 0) < 1) {
+    st.settings.crawlAnnotate = true;
+    st.settings.crawlAnnotateDefaultVersion = 1;
+  }
   st.settings.readTarget = Math.min(
     LEARNING_TARGET_RULES.readTarget.max,
     Math.max(LEARNING_TARGET_RULES.readTarget.min, Number(st.settings.readTarget) || DEFAULT_SETTINGS.readTarget)
@@ -10515,6 +10520,7 @@ async function rerunCurrentAnnotation() {
     }, `重新标注 · ${article.title}`);
     const next = normalizeArticle(result, article._url || `article://${article.id}`, article.source);
     next.id = article.id;
+    next.title = article.title || next.title;
     next.date = article.date;
     next.topic = article.topic || next.topic;
     next.source = article.source || next.source;
@@ -10604,13 +10610,13 @@ async function annotateAndSave(extracted, url, source, status, options = {}) {
     const art = normalizeArticle(article, url, sourceLabel);
     art._annotationStatus = 'complete';
     art._annotationError = '';
-    if (extracted.kind === 'wechat') {
-      const originalTitle = isStrictEnglishTitle(extracted.englishTitle) ? extracted.englishTitle : '';
-      const modelTitle = isStrictEnglishTitle(article.title) ? article.title : '';
-      art.title = originalTitle || modelTitle;
+    const originalTitle = extracted.kind === 'wechat' && isStrictEnglishTitle(extracted.englishTitle)
+      ? extracted.englishTitle
+      : extracted.title;
+    if (originalTitle) art.title = originalTitle;
+    else if (extracted.kind === 'wechat') {
+      art.title = isStrictEnglishTitle(article.title) ? article.title : '';
       if (!art.title) throw new Error('公众号未返回有效英文标题，请重试');
-    } else if (extracted.kind && extracted.kind !== 'article' && extracted.title) {
-      art.title = extracted.title;
     }
     if (!art.paragraphs.length) throw new Error('返回内容缺少段落');
     if (!persistOrReplaceCustom(art, url)) {
